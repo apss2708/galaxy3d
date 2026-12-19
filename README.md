@@ -1,39 +1,45 @@
-# 🌌 Nebula Atlas — a mindcorpus-style brain poster
+# 🌌 Nebula Atlas — your second brain, as a mindcorpus-style point cloud
 
-A pure-black editorial page whose hero is a living point cloud: ~20,000 tiny
-square specks distributed through a brain silhouette, coloured by region
-(red → orange → yellow → green → cyan → blue → purple → pink), growing
-outward from a single spine point on load, then holding perfectly still.
-No nebula, no glass, no chrome — just black, white grotesque type, hairline
-rules, and the cloud.
+The design language of mindcorpus.org (pure black, white grotesque type,
+hairline rules, a rainbow brain) — but as a **working app**, not a poster.
+Every bright point in the cloud is a real entry from your record. Drag to
+pan, scroll to zoom, hover for a preview, click to open the entry.
 
 ![screenshot](docs/screenshot.png)
 
-## ✨ What it replicates
+## ✨ What you can do
 
-Measured directly from the reference site at `1440×900` (pixel analysis, not
-eyeballed):
+- **Explore the brain** — ~15k ambient rainbow specks form the silhouette;
+  your entries sit in it as larger topic-coloured squares with white cores,
+  clustered by folder and faintly linked. The cloud grows outward from a
+  spine point on load, then holds still.
+- **Open any entry** — hover for a preview tooltip, click for the full
+  panel: folder, date, source, tags, and its sha256 seal when present.
+- **Ask in plain words** — bottom bar answers from your record with
+  clickable citations (live `/ask` when the backend cites entries, local
+  search fallback otherwise).
+- **Search with ⌘K** (or `/`) — fuzzy palette over all entries; Enter
+  flies the camera to the point and opens it.
+- **Folders legend** — counts per folder; click to isolate one folder's
+  points, click again to clear.
+- **＋ Entry** — write a new entry (auto-file or pick a folder); it appears
+  in the cloud immediately and saves to the backend when live.
+- **Camera** — drag pan, scroll/pinch zoom to cursor, `0` or *Reset view*
+  to return. Click empty space or press Esc to dismiss.
 
-- `background: #000`, white ink, grotesque type (Inter stands in for their
-  custom face), tight letter-spacing, huge stacked headline bottom-left
-  overlapping the canvas
-- Top nav: bold+regular lowercase logo, text links, outlined **Join**
-  button, white search chip, white phase chip
-- Canvas is `pointer-events: none` — a poster, not a widget; the page
-  scrolls past a statement, three numbered columns, a six-item feature
-  grid, questions, and a closing line with one rainbow-gradient word
-- Points: sharp ~2px squares, saturated hues with per-point jitter and
-  outliers, denser core / sparser rim, extremely faint neighbour links
-- Motion: the cloud **grows outward from the spine over ~2.6s, then stops**
-  (reference frames are pixel-identical 20s apart)
+## 🔌 Data: live or demo
 
-> Copy and labels are original placeholders in the same layout rhythm —
-> same structure, palette and motion, none of their brand text or assets.
+On load it tries your second-brain backend (`http://127.0.0.1:8000`, or
+`localStorage.sb_api` if you set one):
+
+- **Live** — fetches `/memories` + `/topics`; the legend badge reads
+  `live · second-brain`. Entries you add here are POSTed back.
+- **Demo** — if the backend is unreachable, 15 placeholder entries across
+  6 folders are shown instead (badge: `demo data`). Everything still works.
 
 ## 🚀 Setup
 
-Zero build, zero dependencies (not even Three.js anymore — one
-`<canvas>` 2D system). Any static server works:
+Zero build, zero runtime dependencies. Any static server:
 
 ```bash
 cd galaxy3d
@@ -41,19 +47,24 @@ python3 -m http.server 8123
 # open http://127.0.0.1:8123
 ```
 
-Works offline except the Google Fonts stylesheet (falls back to Helvetica
-fine).
+For live data, run the second-brain server first (see the `second-brain`
+repo), then reload. To point at a deployed backend instead:
+
+```js
+localStorage.setItem('sb_api', 'https://your-backend.example')
+```
 
 ## 🗂 Project structure
 
 ```
 galaxy3d/
-├── index.html          # nav, hero + headline, statement/steps/features/Q&A/closing
-├── css/style.css       # black editorial system: type scale, hairlines, chips
+├── index.html          # app shell: nav, canvas, legend, panel, ask, palette, add
+├── css/style.css       # black editorial system (panels, modals, tooltip, responsive)
 ├── js/
-│   ├── config.js       # ⭐ all cloud parameters (points, silhouette, hues, growth)
-│   ├── brain.js        # silhouette sampling, hue field, growth animation, links
-│   └── main.js         # boot + resize handling
+│   ├── config.js       # ⭐ cloud + camera parameters
+│   ├── brain.js        # silhouette sampling, memory placement, camera, picking
+│   ├── data.js         # live fetch / demo fallback, ask (live+local), save
+│   └── main.js         # wiring: legend, panel, ask, ⌘K, add-entry, keys
 └── docs/screenshot.png
 ```
 
@@ -61,22 +72,17 @@ galaxy3d/
 
 | What | Where |
 |---|---|
-| Point counts | `pointsDesktop` / `pointsMobile` (auto by viewport/pointer) |
-| Brain shape | `ellipses[]` — union of rotated ellipses (`cx, cy, rx, ry, rot`, canvas-normalised) |
-| Growth origin/speed | `spine` (normalised point below canvas), `growthDurationMs` |
-| Colour field | `hueStops` (polar-angle → hue, measured from reference), `hueJitter`, `outlierChance`, `saturation`, `lightness` |
-| Density falloff | `rimFalloff` |
-| Point size | `sizeMin` / `sizeMax` (CSS px, squares) |
-| Links | `linkDistance`, `linkChance`, `linkAlpha` |
-| Headline copy | `index.html` `.hero-title` |
+| Ambient density | `ambientDesktop` / `ambientMobile` |
+| Brain shape | `ellipses[]` (rotated-ellipse union, canvas-normalised) |
+| Growth | `spine`, `growthDurationMs` |
+| Ambient colour field | `hueStops`, `hueJitter`, `outlierChance`, `ambientSat/Lig/Alpha` |
+| Memory points | `memorySize`, `memoryCoreSize`, `topicHues`, `clusterSpread` |
+| Camera | `scaleMin/Max`, `damping` |
 
-Behaviour notes:
-
-- `prefers-reduced-motion: reduce` (or `?quality=instant`) renders the
-  finished cloud immediately; `?quality=low` forces the mobile point count.
-- Portrait screens auto-widen/flatten the silhouette so it stays brain-like.
-- Resize regenerates the cloud (debounced) and renders it complete.
+`prefers-reduced-motion` renders the finished cloud instantly;
+`?quality=low` forces the mobile point count. Portrait screens
+auto-widen/flatten the silhouette.
 
 ## 📄 License
 
-MIT. Placeholder copy and labels are yours to replace.
+MIT. Placeholder copy and demo entries are yours to replace.
