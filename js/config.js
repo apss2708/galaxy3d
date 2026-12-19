@@ -9,6 +9,7 @@ export const CONFIG = {
 
   /* cloud grows outward from the spine, then holds still */
   growthDurationMs: 2600,
+  playDurationMs: 6000,        // full-record growth replay length
 
   /* GPU layout morph (anatomy <-> clusters) */
   morphDurationMs: 1500,

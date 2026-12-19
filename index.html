@@ -37,6 +37,12 @@
     <p class="subtitle">Every glowing point is an entry from your own record. Drag to explore — click a bright point to open it.</p>
   </div>
 
+  <!-- ── Months ledger (time period selection) ───────────────── -->
+  <details id="months-ledger" class="months-ledger" open>
+    <summary>Months <span id="months-total" class="tl-count"></span></summary>
+    <div id="months-list" class="months-list"></div>
+  </details>
+
   <!-- ── Folders legend ──────────────────────────────────────── -->
   <aside class="legend" aria-label="Folders">
     <div class="legend-head">
@@ -110,6 +116,22 @@
 
   <!-- ── Hover tooltip + hint ────────────────────────────────── -->
   <div id="tooltip" hidden></div>
+
+  <!-- ── Time dock: play + activity bars + scrubber ──────────── -->
+  <div class="timedock">
+    <button id="btn-play" class="btn small play-btn" aria-label="Play record growth" title="Replay growth">▶</button>
+    <div class="timedock-main">
+      <canvas id="activity" aria-label="Activity over time — drag to select a period"></canvas>
+      <input id="time-scrub" type="range" min="0" max="1000" value="1000" aria-label="Scrub through your record timeline" />
+      <div class="timedock-labels">
+        <span id="time-start-label">—</span>
+        <span id="time-now-label">All time</span>
+        <span id="time-end-label">—</span>
+      </div>
+    </div>
+    <button id="btn-period-clear" class="btn small" hidden>All time ×</button>
+  </div>
+
   <div class="hint">
     <span>drag to pan · scroll to zoom · click a bright point</span>
     <div class="layout-ctl">

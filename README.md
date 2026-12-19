@@ -23,6 +23,10 @@ pan, scroll to zoom, hover for a preview, click to open the entry.
   a skeleton pool, aspect-compensated). Entries sit on the figure by
   folder, with outside labels and leader lines per folder (click a label
   to isolate that folder).
+- **Time dock** — press ▶ to replay your record growing over time, drag
+  the scrubber to any date, drag across the activity bars to select a
+  period, or click a year/month in the MONTHS ledger. The period applies
+  everywhere at once (entries outside it ghost out; ambient dims).
 - **Open any entry** — hover for a preview tooltip, click for the full
   panel: folder, date, source, tags, and its sha256 seal when present.
 - **Ask in plain words** — bottom bar answers from your record with
@@ -46,6 +50,7 @@ On load it tries your second-brain backend (`http://127.0.0.1:8000`, or
   `live · second-brain`. Entries you add here are POSTed back.
 - **Demo** — if the backend is unreachable, 15 placeholder entries across
   6 folders are shown instead (badge: `demo data`). Everything still works.
+  Append `?demo=1` to force demo data.
 
 ## 🚀 Setup
 

@@ -28,6 +28,16 @@ const els = {
   layoutSlider: $('layout-slider'),
   labels: $('labels'),
   leaders: $('leaders'),
+  timeScrub: $('time-scrub'),
+  btnPlay: $('btn-play'),
+  btnPeriodClear: $('btn-period-clear'),
+  timeStart: $('time-start-label'),
+  timeNow: $('time-now-label'),
+  timeEnd: $('time-end-label'),
+  monthsList: $('months-list'),
+  monthsTotal: $('months-total'),
+  monthsLedger: $('months-ledger'),
+  activity: $('activity'),
 };
 
 let data = { topics: [], memories: [], live: false, api: '' };
@@ -41,7 +51,8 @@ cloud.start();
 init().catch((e) => console.error('boot failed', e));
 
 async function init() {
-  data = await loadData(profile.api);
+  const demo = new URLSearchParams(location.search).has('demo');
+  data = await loadData(demo ? '' : profile.api);
   applyData();
   els.legendSource.textContent = data.live ? 'live · second-brain' : 'demo data';
   els.legendSource.title = data.live
@@ -54,6 +65,9 @@ function applyData() {
   renderLegend();
   renderAddTopics();
   buildLabelEls();
+  buildMonthsLedger();
+  buildActivityBuckets();
+  applyPeriod(0, 1);
 }
 
 /* ── legend ─────────────────────────────────────────────────── */
@@ -118,7 +132,10 @@ function openPanel(point) {
 
 function openMemoryById(id) {
   const point = cloud.points.find((p) => p.memory.id === id);
-  if (point) openPanel(point);
+  if (point) {
+    if (!cloud.isInPeriod(point)) applyPeriod(0, 1);
+    openPanel(point);
+  }
 }
 
 $('panel-close').addEventListener('click', () => openPanel(null));
@@ -139,6 +156,184 @@ cloud.onSelect = (point) => {
   if (point) openPanel(point);
   else openPanel(null);
 };
+
+/* ── time system: period state, MONTHS ledger, growth replay ── */
+let period = { min: 0, max: 1 };
+let playAnim = null;
+let activityCounts = [];
+const ACTIVITY_BUCKETS = 56;
+
+function isFullPeriod() { return period.min <= 0.001 && period.max >= 0.999; }
+function normToMs(n) { const s = cloud.span(); return s.min + n * (s.max - s.min); }
+function msToNorm(ms) { const s = cloud.span(); return Math.max(0, Math.min(1, (ms - s.min) / (s.max - s.min))); }
+function fmtPeriodDate(ms) {
+  const s = cloud.span();
+  const days = (s.max - s.min) / 86400000;
+  const d = new Date(ms);
+  return days > 400
+    ? d.toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })
+    : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+function applyPeriod(min, max, opts = {}) {
+  if (!opts.fromPlay && !opts.keepPlay) stopPlay();
+  period = { min: Math.min(min, max), max: Math.max(min, max) };
+  cloud.setPeriod(period.min, period.max);
+  const full = isFullPeriod();
+  els.timeStart.textContent = fmtPeriodDate(normToMs(period.min));
+  els.timeEnd.textContent = fmtPeriodDate(normToMs(period.max));
+  els.timeNow.textContent = full
+    ? 'All time'
+    : period.min <= 0.001
+      ? `Up to ${fmtPeriodDate(normToMs(period.max))}`
+      : `${fmtPeriodDate(normToMs(period.min))} – ${fmtPeriodDate(normToMs(period.max))}`;
+  els.btnPeriodClear.hidden = full;
+  if (!opts.keepScrub) els.timeScrub.value = Math.round(period.max * 1000);
+  syncLedgerActive();
+  drawActivity();
+}
+
+function toggleRange(n0, n1) {
+  if (Math.abs(period.min - n0) < 0.002 && Math.abs(period.max - n1) < 0.002) applyPeriod(0, 1);
+  else applyPeriod(n0, n1);
+}
+
+/* MONTHS ledger: per-year rows expanding to months, click = period */
+function buildMonthsLedger() {
+  const byYear = new Map(); // year -> Map(month -> count)
+  for (const m of data.memories) {
+    const t = new Date(m.created_at);
+    if (isNaN(t)) continue;
+    const y = t.getFullYear(), mo = t.getMonth();
+    if (!byYear.has(y)) byYear.set(y, new Map());
+    byYear.get(y).set(mo, (byYear.get(y).get(mo) || 0) + 1);
+  }
+  els.monthsTotal.textContent = `${data.memories.length} entries`;
+  els.monthsList.innerHTML = '';
+
+  const row = (label, count, msMin, msMax, cls) => {
+    const btn = document.createElement('button');
+    btn.className = cls || '';
+    btn.dataset.n0 = msToNorm(msMin).toFixed(4);
+    btn.dataset.n1 = msToNorm(msMax).toFixed(4);
+    btn.innerHTML = `<span>${label}</span><span class="m-count">${count}</span>`;
+    btn.addEventListener('click', () => toggleRange(parseFloat(btn.dataset.n0), parseFloat(btn.dataset.n1)));
+    els.monthsList.appendChild(btn);
+  };
+
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  for (const y of [...byYear.keys()].sort((a, b) => b - a)) {
+    const months = byYear.get(y);
+    const total = [...months.values()].reduce((a, b) => a + b, 0);
+    row(String(y), total, new Date(y, 0, 1).getTime(), new Date(y, 11, 31, 23, 59).getTime(), 'year-row');
+    for (const mo of [...months.keys()].sort((a, b) => b - a)) {
+      row(MONTHS[mo], months.get(mo), new Date(y, mo, 1).getTime(), new Date(y, mo + 1, 0, 23, 59).getTime(), 'month-row');
+    }
+  }
+  if (innerWidth < 860) els.monthsLedger.open = false;
+  syncLedgerActive();
+}
+
+function syncLedgerActive() {
+  els.monthsList.querySelectorAll('button').forEach((b) => {
+    const n0 = parseFloat(b.dataset.n0), n1 = parseFloat(b.dataset.n1);
+    b.classList.toggle('active', Math.abs(period.min - n0) < 0.002 && Math.abs(period.max - n1) < 0.002);
+  });
+}
+
+/* activity bars (inside the time dock) */
+function buildActivityBuckets() {
+  activityCounts = new Array(ACTIVITY_BUCKETS).fill(0);
+  const s = cloud.span();
+  for (const m of data.memories) {
+    const t = Date.parse(m.created_at);
+    if (isNaN(t)) continue;
+    const n = (t - s.min) / (s.max - s.min);
+    const i = Math.max(0, Math.min(ACTIVITY_BUCKETS - 1, Math.floor(n * ACTIVITY_BUCKETS)));
+    activityCounts[i]++;
+  }
+}
+
+function drawActivity() {
+  const cvs = els.activity;
+  if (!cvs.clientWidth) return;
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  const W = cvs.clientWidth, H = cvs.clientHeight;
+  if (cvs.width !== Math.round(W * dpr)) { cvs.width = Math.round(W * dpr); cvs.height = Math.round(H * dpr); }
+  const ctx = cvs.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+
+  const maxC = Math.max(...activityCounts, 1);
+  const barW = W / ACTIVITY_BUCKETS;
+  for (let i = 0; i < ACTIVITY_BUCKETS; i++) {
+    const c = (i + 0.5) / ACTIVITY_BUCKETS;
+    const inWin = c >= period.min && c <= period.max;
+    const h = 3 + (activityCounts[i] / maxC) * (H - 8);
+    ctx.fillStyle = inWin ? '#e8e8e8' : '#3a3a3a';
+    ctx.fillRect(i * barW + 0.5, H - h, Math.max(barW - 1.5, 1), h);
+  }
+  // period edges
+  ctx.fillStyle = '#fff';
+  if (period.min > 0.001) ctx.fillRect(period.min * W - 0.5, 0, 1, H);
+  if (period.max < 0.999) ctx.fillRect(period.max * W - 0.5, 0, 1, H);
+}
+
+/* scrubber = playhead (growth replay ending point) */
+els.timeScrub.addEventListener('input', () => {
+  const v = els.timeScrub.value / 1000;
+  applyPeriod(0, v, { keepScrub: true });
+});
+
+/* play / pause growth replay */
+function stopPlay() {
+  if (!playAnim) return;
+  playAnim = null;
+  els.btnPlay.textContent = '▶';
+  els.btnPlay.setAttribute('aria-label', 'Play record growth');
+}
+function startPlay() {
+  const from = isFullPeriod() ? 0 : period.max;
+  playAnim = { start: performance.now(), from };
+  els.btnPlay.textContent = '❚❚';
+  els.btnPlay.setAttribute('aria-label', 'Pause');
+  const step = (now) => {
+    if (!playAnim) return;
+    const t = Math.min((now - playAnim.start) / CONFIG.playDurationMs, 1);
+    const v = playAnim.from + (1 - playAnim.from) * t;
+    applyPeriod(0, v, { fromPlay: true });
+    if (t < 1) requestAnimationFrame(step);
+    else { playAnim = null; els.btnPlay.textContent = '▶'; }
+  };
+  requestAnimationFrame(step);
+}
+els.btnPlay.addEventListener('click', () => { playAnim ? stopPlay() : startPlay(); });
+els.btnPeriodClear.addEventListener('click', () => applyPeriod(0, 1));
+
+/* drag on activity bars = select period; click = set playhead; dblclick = clear */
+(() => {
+  const cvs = els.activity;
+  let drag = null;
+  const normAt = (e) => {
+    const r = cvs.getBoundingClientRect();
+    return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+  };
+  cvs.addEventListener('pointerdown', (e) => {
+    cvs.setPointerCapture(e.pointerId);
+    drag = { x0: normAt(e), moved: false };
+  });
+  cvs.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    const x1 = normAt(e);
+    if (Math.abs(x1 - drag.x0) > 0.004) drag.moved = true;
+    if (drag.moved) applyPeriod(Math.min(drag.x0, x1), Math.max(drag.x0, x1));
+  });
+  cvs.addEventListener('pointerup', (e) => {
+    if (drag && !drag.moved) applyPeriod(0, normAt(e));
+    drag = null;
+  });
+  cvs.addEventListener('dblclick', () => applyPeriod(0, 1));
+})();
 
 /* ── ask ────────────────────────────────────────────────────── */
 $('ask-form').addEventListener('submit', async (e) => {
@@ -341,6 +536,7 @@ function updateLabels() {
   if (!anchors.length || !cloud.w) return;
   const W = innerWidth, H = innerHeight;
   const minY = W < 860 ? 238 : 84; // mobile: clear the hint bar under the title
+  const maxY = H - (W < 860 ? 215 : 195); // stay clear of hint/ask/dock zone
   const fc = cloud.worldToScreen(CONFIG.figureCenterNorm.x * cloud.w, CONFIG.figureCenterNorm.y * cloud.h);
 
   const items = [];
@@ -358,7 +554,7 @@ function updateLabels() {
     let x = sp.x + dx * 118 - (dx < 0 ? w : 0);
     let y = sp.y + dy * 118 - 13;
     x = Math.max(10, Math.min(x, W - w - 10));
-    y = Math.max(minY, Math.min(y, H - 130));
+    y = Math.max(minY, Math.min(y, maxY));
     items.push({ a, entry, sp, x, y, w });
   });
 
@@ -373,7 +569,7 @@ function updateLabels() {
       const maxY = items[i + 1].y - 28;
       if (items[i].y > maxY) items[i].y = maxY;
     }
-    for (const it of items) it.y = Math.max(minY, Math.min(it.y, H - 130));
+    for (const it of items) it.y = Math.max(minY, Math.min(it.y, maxY));
   }
 
   for (const it of items) {
@@ -420,7 +616,7 @@ addEventListener('keydown', (e) => {
 let resizeTimer = null;
 addEventListener('resize', () => {
   clearTimeout(resizeTimer);
-  resizeTimer = setTimeout(() => cloud.resize(), 180);
+  resizeTimer = setTimeout(() => { cloud.resize(); drawActivity(); }, 180);
 });
 
 /* ── helpers ────────────────────────────────────────────────── */
@@ -445,6 +641,8 @@ window.brainApp = {
     layout: cloud.layout,
     layoutMix: cloud.layoutMix,
     figure: cloud.figureStats || null,
+    period: () => ({ ...period }),
+    span: () => cloud.span(),
   }),
 };
 console.info(

@@ -86,6 +86,8 @@ export class BrainCloud {
     this._ambLayout = 'anatomy';
     this._animFallback = null;
     this.topicFilter = null;
+    this.periodNorm = { min: 0, max: 1 };
+    this.spanMs = null;
 
     this.cam = { x: 0, y: 0, s: 1 };
     this.camTarget = { x: 0, y: 0, s: 1 };
@@ -289,6 +291,17 @@ export class BrainCloud {
       return best;
     };
 
+    // record time span (for period filtering + normalised entry dates)
+    const times = memories.map((m) => Date.parse(m.created_at)).filter((t) => !isNaN(t));
+    let spanMin = times.length ? Math.min(...times) : Date.now() - 86400000;
+    let spanMax = times.length ? Math.max(...times) : Date.now();
+    if (spanMax - spanMin < 3600000) { spanMin -= 43200000; spanMax += 43200000; }
+    this.spanMs = { min: spanMin, max: spanMax };
+    const timeNormOf = (m) => {
+      const t = Date.parse(m.created_at);
+      return isNaN(t) ? 0.5 : clamp((t - spanMin) / (spanMax - spanMin), 0, 1);
+    };
+
     const rawPts = memories.map((m) => {
       const grp = this.groupByTopic.get(m.topicId);
       const anchor = anchorFor(m.topicId, grp);
@@ -300,7 +313,7 @@ export class BrainCloud {
       const cy = clamp(cc.y + randn() * CONFIG.clusterBallSpread, 0.04, 0.96);
       const an = this.toNormF(au, av);
       const d = Math.hypot(an.x - spine.x, (an.y - spine.y) * aspect);
-      return { memory: m, au, av, cx, cy, d, group: grp };
+      return { memory: m, au, av, cx, cy, d, group: grp, timeNorm: timeNormOf(m) };
     });
 
     const maxD = Math.max(...rawPts.map((p) => p.d), 1e-6);
@@ -384,7 +397,7 @@ export class BrainCloud {
         x: nx * w, y: ny * h,
         hue: p.hue, sat: p.sat, lig: p.lig,
         size: p.size, alpha: p.alpha,
-        birth: p.growth, delay: p.delay, group: -1,
+        birth: p.growth, delay: p.delay, group: -1, time: p.growth,
       });
     }
     for (const p of this.points) {
@@ -396,13 +409,13 @@ export class BrainCloud {
         x: nx * w, y: ny * h,
         hue, sat: CONFIG.memorySat, lig: CONFIG.memoryLig,
         size: CONFIG.memorySize, alpha: 1,
-        birth: p.growth, delay: p.delay, group: p.group,
+        birth: p.growth, delay: p.delay, group: p.group, time: p.timeNorm,
       });
       list.push({
         x: nx * w, y: ny * h,
         r: 1, g: 1, b: 1,
         size: CONFIG.memoryCoreSize, alpha: 1,
-        birth: p.growth, delay: p.delay, group: p.group,
+        birth: p.growth, delay: p.delay, group: p.group, time: p.timeNorm,
       });
     }
     return list;
@@ -439,6 +452,21 @@ export class BrainCloud {
       this.renderer.setHighlight(topicId == null ? -1 : (this.groupByTopic.get(topicId) ?? -1));
       this.renderer.setDimAlpha(CONFIG.dimAlpha);
     }
+  }
+
+  /* ── period (time window) ─────────────────────────────────── */
+  span() {
+    return this.spanMs || { min: Date.now() - 86400000, max: Date.now() };
+  }
+
+  setPeriod(min, max) {
+    this.periodNorm = { min: clamp(Math.min(min, max), 0, 1), max: clamp(Math.max(min, max), 0, 1) };
+    if (this.glOK) this.renderer.setWindow(this.periodNorm.min, this.periodNorm.max);
+  }
+
+  isInPeriod(p) {
+    const { min, max } = this.periodNorm;
+    return p.timeNorm >= min - 0.02 && p.timeNorm <= max + 0.02;
   }
 
   /* ── ambient sampling: 90% spine figure, 10% silhouette halo ── */
@@ -664,7 +692,8 @@ export class BrainCloud {
       const e = easeLocal(this.layoutMix, p.delay);
       const nx = p.nx + (p.cnx - p.nx) * e;
       const ny = p.ny + (p.cny - p.ny) * e;
-      ctx.globalAlpha = p.alpha;
+      const inWin = p.growth >= this.periodNorm.min - 0.02 && p.growth <= this.periodNorm.max + 0.02;
+      ctx.globalAlpha = p.alpha * (inWin ? 1 : 0.28);
       ctx.fillStyle = `hsl(${p.hue.toFixed(0)} ${p.sat.toFixed(0)}% ${p.lig.toFixed(0)}%)`;
       ctx.fillRect(nx * w - p.size / 2, ny * h - p.size / 2, p.size, p.size);
     }
@@ -685,7 +714,7 @@ export class BrainCloud {
       const wp = this.pointWorld(p);
       const hue = p.memory.topic.hue;
       const dimmed = this.topicFilter && p.memory.topicId !== this.topicFilter;
-      ctx.globalAlpha = dimmed ? 0.14 : 1;
+      ctx.globalAlpha = !this.isInPeriod(p) ? 0.06 : dimmed ? 0.14 : 1;
       ctx.fillStyle = `hsl(${hue} ${CONFIG.memorySat}% ${CONFIG.memoryLig}%)`;
       ctx.fillRect(wp.x - CONFIG.memorySize / 2, wp.y - CONFIG.memorySize / 2, CONFIG.memorySize, CONFIG.memorySize);
       ctx.fillStyle = '#fff';
@@ -712,6 +741,7 @@ export class BrainCloud {
     let bestD = Infinity;
     for (const p of this.points) {
       if (p.growth > this.progress) continue;
+      if (!this.isInPeriod(p)) continue;
       const wp = this.pointWorld(p);
       const sp = this.worldToScreen(wp.x, wp.y);
       const d = Math.hypot(sp.x - sx, sp.y - sy);

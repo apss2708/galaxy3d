@@ -29,6 +29,8 @@ body {
 
 ::selection { background: #fff; color: #000; }
 
+[hidden] { display: none !important; }
+
 button { font-family: var(--font); }
 kbd {
   font-family: var(--font);
@@ -250,9 +252,9 @@ kbd {
 .askwrap {
   position: fixed;
   left: var(--pad);
-  bottom: 24px;
+  bottom: 106px;
   z-index: 15;
-  width: min(580px, calc(100vw - 2 * var(--pad)));
+  width: min(520px, calc(100vw - 2 * var(--pad)));
 }
 .answer {
   background: var(--panel);
@@ -411,7 +413,7 @@ kbd {
 .hint {
   position: fixed;
   right: var(--pad);
-  bottom: 24px;
+  bottom: 106px;
   z-index: 15;
   display: flex;
   align-items: center;
@@ -449,7 +451,7 @@ kbd {
   .hint span { display: none; }
   .hint { top: 174px; bottom: auto; right: 12px; padding: 6px; }
   #layout-slider { width: 84px; }
-  .askwrap { bottom: 16px; }
+  .askwrap { bottom: 82px; }
   .btn kbd { display: none; }
 }
 
@@ -466,7 +468,7 @@ kbd {
 #labels {
   position: fixed;
   inset: 0;
-  z-index: 4;
+  z-index: 7;
   pointer-events: none;
 }
 .topic-label {
@@ -507,4 +509,95 @@ kbd {
   width: 132px;
   accent-color: #fff;
   cursor: ew-resize;
+}
+
+/* ── Months ledger ───────────────────────────────────────────── */
+.months-ledger {
+  position: fixed;
+  left: var(--pad);
+  top: 318px;
+  z-index: 6;
+  width: 212px;
+  max-height: 36vh;
+  display: flex;
+  flex-direction: column;
+  background: rgba(0,0,0,0.82);
+  border: 1px solid var(--panel-border);
+  padding: 12px 14px 10px;
+}
+.months-ledger summary {
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+.months-ledger summary::-webkit-details-marker { display: none; }
+.months-ledger summary::after { content: "▾"; letter-spacing: 0; }
+.months-ledger:not([open]) summary::after { content: "▸"; }
+.months-ledger summary .tl-count { margin-left: 6px; }
+.months-list { overflow-y: auto; margin-top: 8px; }
+.months-list button {
+  width: 100%;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  background: none;
+  border: none;
+  color: var(--ink-dim);
+  font-family: var(--font);
+  font-size: 13px;
+  padding: 4px 6px;
+  cursor: pointer;
+  text-align: left;
+  border-radius: 4px;
+}
+.months-list button:hover { color: #fff; background: rgba(255,255,255,0.06); }
+.months-list button.active { color: #fff; background: rgba(255,255,255,0.12); }
+.months-list button .m-count { margin-left: auto; color: var(--ink-faint); font-size: 12px; }
+.months-list button.month-row { padding-left: 20px; font-size: 12.5px; }
+.months-list .year-row { font-weight: 600; color: var(--ink); }
+
+/* ── Time dock ───────────────────────────────────────────────── */
+.timedock {
+  position: fixed;
+  left: 0; right: 0; bottom: 0;
+  z-index: 14;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px var(--pad) 10px;
+  background: linear-gradient(to top, rgba(0,0,0,0.94) 55%, rgba(0,0,0,0));
+  border-top: 1px solid rgba(255,255,255,0.07);
+}
+.play-btn { flex: none; width: 42px; height: 42px; justify-content: center; font-size: 14px; padding: 0; }
+.timedock-main { flex: 1; min-width: 0; }
+#activity {
+  display: block;
+  width: 100%;
+  height: 44px;
+  cursor: crosshair;
+  touch-action: none;
+}
+#time-scrub { width: 100%; accent-color: #fff; cursor: ew-resize; margin: 2px 0 0; }
+.timedock-labels {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--ink-faint);
+  margin-top: 3px;
+  font-variant-numeric: tabular-nums;
+}
+#time-now-label { color: var(--ink-dim); font-weight: 600; }
+
+@media (max-width: 860px) {
+  .months-ledger { display: none; }
+  .timedock { padding: 10px 14px 8px; gap: 10px; }
+  #activity { height: 34px; }
+  .play-btn { width: 38px; height: 38px; }
 }
