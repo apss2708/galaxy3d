@@ -1,12 +1,15 @@
 /* ==========================================================================
    brain.js — the interactive brain cloud on the WebGL point engine.
-   Anatomy layout = spine figure (brain mass + cord + nerve branches, in
-   figure units converted per-aspect). Clusters layout = tight per-folder
-   balls. A slider (or toggle) morphs every point between them on the GPU.
+   Modes: mindsight (Anatomy <-> Clusters slider) and table forms
+   (grid/stream/chord/polar/nodes/lines). Every mode is a position
+   function per point; transitions morph on the GPU between snapshots.
    ========================================================================== */
 
 import { CONFIG } from './config.js';
 import { PointsRenderer } from './renderer.js';
+
+export const FORM_MODES = ['grid', 'stream', 'chord', 'polar', 'nodes', 'lines'];
+export const FORM_LABELS = { grid: 'Grid', stream: 'Stream', chord: 'Chord', polar: 'Polar', nodes: 'Nodes', lines: 'Lines' };
 
 const ROT = (e, x, y) => {
   const c = Math.cos(-e.rot), s = Math.sin(-e.rot);
@@ -35,6 +38,15 @@ function hueAt(angleDeg) {
   return stops[stops.length - 1][1];
 }
 
+function hash3(str) {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+  const a = (h >>> 0) / 4294967295;
+  const b = ((h >>> 8) % 10000) / 10000;
+  const c = ((h >>> 16) % 10000) / 10000;
+  return [a, b, c];
+}
+
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const lerp = (a, b, t) => a + (b - a) * t;
 const randn = () => (Math.random() + Math.random() + Math.random() - 1.5) / 1.5;
@@ -42,8 +54,8 @@ const easeLocal = (t, delay) => {
   const l = clamp((t - delay) / 0.55, 0, 1);
   return l * l * (3 - 2 * l);
 };
+const smooth01 = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 
-/* Catmull-Rom sample over control points [[u,v],...], t in 0..1 */
 function cordPoint(ctrl, t) {
   const n = ctrl.length - 1;
   const ft = clamp(t, 0, 0.9999) * n;
@@ -73,18 +85,31 @@ export class BrainCloud {
     this.h = 0;
     this.dpr = 1;
 
-    this.ambient = [];        // {nx,ny,cnx,cny,growth,delay,hue,sat,lig,size,alpha}
-    this.points = [];         // memories: {memory, au,av, cx,cy, growth, delay, group}
+    this.ambient = [];
+    this.points = [];
     this.memoryLinks = [];
     this.groupByTopic = new Map();
     this.topicCentresCluster = [];
-    this.topicAnchorsF = new Map(); // topicId -> [u,v] anatomy anchor (figure units)
+    this.topicAnchorsF = new Map();
     this.figurePool = null;
+    this._formMeta = null;
 
-    this.layoutMix = 0;       // 0 anatomy … 1 clusters
+    // mode state: morph view (anatomy<->clusters slider) or a table form
+    this.viewMode = 'morph';       // 'morph' | 'form' | 'morphPending'
+    this.modeFrom = 'anatomy';
+    this.modeTo = 'clusters';
+    this._transition = false;
+    this._fbT = 0;
+    this._fbAnim = null;
+    this.layoutMix = 0;
     this.layout = 'anatomy';
     this._ambLayout = 'anatomy';
-    this._animFallback = null;
+    this.axes = { x: 'folder', y: 'time' };
+    this.countsMode = true;
+    this.showLinks = true;
+    this.palette = 'rainbow';
+    this.formBounds = { x0: 0.07, x1: 0.95, y0: 0.13, y1: 0.89 };
+
     this.topicFilter = null;
     this.periodNorm = { min: 0, max: 1 };
     this.spanMs = null;
@@ -94,6 +119,7 @@ export class BrainCloud {
 
     this.hovered = null;
     this.selected = null;
+    this.hotIds = null; // Set<memoryId> | null (talk-pane lighting, step G)
     this.progress = instant ? 1 : 0;
     this.growthT0 = null;
     this.raf = null;
@@ -145,16 +171,49 @@ export class BrainCloud {
     };
   }
 
-  /* displayed (possibly mid-morph) normalised position of a memory point */
-  displayNorm(p) {
-    const a = this.toNormF(p.au, p.av);
-    const e = easeLocal(this.layoutMix, p.delay);
-    return { x: a.x + (p.cx - a.x) * e, y: a.y + (p.cy - a.y) * e };
+  morphTNow() {
+    return this.glOK ? this.renderer.morphT : (this._transition ? (this._fbT || 0) : this.layoutMix);
   }
 
+  /* position of a point in a given mode (normalised coords) */
+  posForAny(p, mode, isMem) {
+    if (mode === 'anatomy') return isMem ? this.toNormF(p.au, p.av) : { x: p.nx, y: p.ny };
+    if (mode === 'clusters') return isMem ? { x: p.cx, y: p.cy } : { x: p.cnx, y: p.cny };
+    if (mode === 'morphBlend') {
+      const a = this.posForAny(p, 'anatomy', isMem);
+      const c = this.posForAny(p, 'clusters', isMem);
+      const e = easeLocal(this.layoutMix, p.delay);
+      return { x: lerp(a.x, c.x, e), y: lerp(a.y, c.y, e) };
+    }
+    return this.formPos(p, mode, isMem);
+  }
+
+  /* currently displayed position (morph-aware) */
+  dispPos(p, isMem) {
+    if (this._transition) {
+      const e = easeLocal(this.morphTNow(), p.delay);
+      const from = p.snap || this.posForAny(p, this.modeFrom, isMem);
+      const to = this.posForAny(p, this.modeTo, isMem);
+      return { x: lerp(from.x, to.x, e), y: lerp(from.y, to.y, e) };
+    }
+    if (this.viewMode === 'form') return this.posForAny(p, this.modeTo, isMem);
+    const a = this.posForAny(p, 'anatomy', isMem);
+    const c = this.posForAny(p, 'clusters', isMem);
+    const e = easeLocal(this.layoutMix, p.delay);
+    return { x: lerp(a.x, c.x, e), y: lerp(a.y, c.y, e) };
+  }
+
+  displayNorm(p) { return this.dispPos(p, true); }
+  ambientDisplayNorm(p) { return this.dispPos(p, false); }
+
   pointWorld(p) {
-    const d = this.displayNorm(p);
+    const d = this.dispPos(p, true);
     return { x: d.x * this.w, y: d.y * this.h };
+  }
+
+  snapshotAll() {
+    for (const p of this.ambient) p.snap = this.dispPos(p, false);
+    for (const p of this.points) p.snap = this.dispPos(p, true);
   }
 
   /* ── spine figure pool (figure units, aspect-independent) ─── */
@@ -166,7 +225,6 @@ export class BrainCloud {
     const nCord = Math.round(total * F.weights.cord);
     const nBranch = total - nBrain - nCord;
 
-    // brain mass: centre-biased disc with organic wobbled rim, rim-faded
     for (let i = 0; i < nBrain; i++) {
       const th = Math.random() * Math.PI * 2;
       const r0 = Math.pow(Math.random(), 1.35);
@@ -180,7 +238,6 @@ export class BrainCloud {
       });
     }
 
-    // cord: Catmull-Rom with tapering jitter
     for (let i = 0; i < nCord; i++) {
       const t = Math.random();
       const [u, v] = cordPoint(F.cord, t);
@@ -188,7 +245,6 @@ export class BrainCloud {
       pool.push({ u: u + randn() * sig, v: v + randn() * sig, region: 'cord', alphaMul: 0.9 });
     }
 
-    // branches: quadratic beziers fanning down-out from the cord
     const branches = [];
     for (const side of [-1, 1]) {
       for (let i = 0; i < F.branchOrigins; i++) {
@@ -204,7 +260,7 @@ export class BrainCloud {
     }
     for (let i = 0; i < nBranch; i++) {
       const b = branches[Math.floor(Math.random() * branches.length)];
-      const s = Math.pow(Math.random(), 1.35); // denser near the cord
+      const s = Math.pow(Math.random(), 1.35);
       const [u, v] = quadBez(b.origin, b.ctrl, b.end, s);
       const sig = 0.010 * (1 - s) + 0.003;
       pool.push({
@@ -228,9 +284,96 @@ export class BrainCloud {
     return this.figurePool || this.buildFigurePool();
   }
 
+  /* ── form layout meta (group shares/sectors) ──────────────── */
+  computeFormMeta() {
+    const G = Math.max(this.groupByTopic.size, 1);
+    const counts = new Array(G).fill(0);
+    for (const p of this.ambient) { const g = p.group ?? -1; if (counts[g] !== undefined) counts[g]++; }
+    for (const p of this.points) counts[p.group]++;
+    const total = counts.reduce((a, b) => a + b, 0) || 1;
+    let acc = 0;
+    const groups = counts.map((c, i) => {
+      const share = c / total;
+      const g = { id: i, count: c, share, start: acc * Math.PI * 2, span: share * Math.PI * 2 };
+      acc += share;
+      return g;
+    });
+    this._formMeta = { groups, total };
+    return this._formMeta;
+  }
+
+  formPos(p, mode, isMem) {
+    const meta = this._formMeta || this.computeFormMeta();
+    const G = meta.groups.length;
+    const g = Math.max(0, Math.min(G - 1, isMem ? p.group : (p.group ?? 0)));
+    const grp = meta.groups[g];
+    const t = isMem ? p.timeNorm : p.growth;
+    const jx = p.jx ?? 0.5, jy = p.jy ?? 0.5, jr = p.jr ?? 0.5;
+    const { x0: X0, x1: X1, y0: Y0, y1: Y1 } = this.formBounds;
+    const CX = (X0 + X1) / 2, CY = (Y0 + Y1) / 2;
+
+    switch (mode) {
+      case 'grid': {
+        if (this.axes.x === 'folder') {
+          const cols = Math.max(G, 1), rows = 24;
+          const cellW = (X1 - X0) / cols, cellH = (Y1 - Y0) / rows;
+          const row = Math.min(rows - 1, Math.floor(t * rows));
+          return { x: X0 + g * cellW + (0.05 + jx * 0.9) * cellW, y: Y0 + row * cellH + (0.12 + jy * 0.76) * cellH };
+        }
+        const cols = 48, rows = Math.max(G, 1);
+        const cellW = (X1 - X0) / cols, cellH = (Y1 - Y0) / rows;
+        const col = Math.min(cols - 1, Math.floor(t * cols));
+        return { x: X0 + col * cellW + (0.08 + jx * 0.84) * cellW, y: Y0 + g * cellH + (0.12 + jy * 0.76) * cellH };
+      }
+      case 'stream': {
+        if (this.axes.y === 'folder') {
+          const totalH = Y1 - Y0;
+          let y0 = Y0;
+          for (let i = 0; i < g; i++) y0 += totalH * (this.countsMode ? meta.groups[i].share : 1 / G);
+          const bh = totalH * (this.countsMode ? grp.share : 1 / G);
+          const wave = Math.sin(t * 9 + g * 1.7) * 0.004;
+          return { x: X0 + t * (X1 - X0), y: y0 + (0.14 + jy * 0.72) * bh + wave };
+        }
+        const totalW = X1 - X0;
+        let x0 = X0;
+        for (let i = 0; i < g; i++) x0 += totalW * (this.countsMode ? meta.groups[i].share : 1 / G);
+        const bw = totalW * (this.countsMode ? grp.share : 1 / G);
+        return { x: x0 + (0.14 + jx * 0.72) * bw, y: Y0 + t * (Y1 - Y0) };
+      }
+      case 'chord': {
+        const Rpx = Math.min((X1 - X0) * this.w, (Y1 - Y0) * this.h) * 0.46;
+        const rx = Rpx / Math.max(this.w, 1), ry = Rpx / Math.max(this.h, 1);
+        const ang = grp.start + jy * grp.span;
+        const rr = 0.80 + 0.20 * jr;
+        return { x: CX + Math.cos(ang) * rx * rr, y: CY + Math.sin(ang) * ry * rr };
+      }
+      case 'polar': {
+        const Rpx = Math.min((X1 - X0) * this.w, (Y1 - Y0) * this.h) * 0.48;
+        const rx = Rpx / Math.max(this.w, 1), ry = Rpx / Math.max(this.h, 1);
+        const ang = grp.start + (0.06 + jy * 0.88) * grp.span;
+        const rr = 0.12 + 0.88 * t;
+        return { x: CX + Math.cos(ang) * rx * rr, y: CY + Math.sin(ang) * ry * rr };
+      }
+      case 'nodes': {
+        const cx = G === 1 ? CX : lerp(X0 + 0.06, X1 - 0.06, g / (G - 1));
+        const cy = CY;
+        const rPx = Math.max(16, Math.sqrt(grp.share) * Math.min(this.w, this.h || 1) * 0.30) * (this.countsMode ? 1 : 0.8);
+        const ang = jy * Math.PI * 2;
+        const rr = Math.sqrt(jr) * rPx;
+        return { x: cx + Math.cos(ang) * rr / Math.max(this.w, 1), y: cy + Math.sin(ang) * rr / Math.max(this.h, 1) };
+      }
+      case 'lines': {
+        const laneY = Y0 + (g + 0.5) * (Y1 - Y0) / Math.max(G, 1);
+        const spike = Math.pow(jy, 2.5) * 0.085 * (0.35 + 0.65 * jr);
+        return { x: X0 + t * (X1 - X0), y: laneY - spike + (jx - 0.5) * 0.006 };
+      }
+      default:
+        return { x: 0.5, y: 0.5 };
+    }
+  }
+
   /* ── data ─────────────────────────────────────────────────── */
   setData(memories) {
-    const ellipses = this.ellipsesForAspect();
     const aspect = this.h / Math.max(this.w, 1) || 1.6;
     const spine = CONFIG.spine;
     const F = CONFIG.figure;
@@ -242,7 +385,6 @@ export class BrainCloud {
     }
     const groupCount = Math.max(this.groupByTopic.size, 1);
 
-    // cluster centres: small grid (ring breaks with 1-2 topics)
     const ring = CONFIG.clusterRing;
     this.topicCentresCluster = [];
     {
@@ -260,13 +402,12 @@ export class BrainCloud {
       }
     }
 
-    // anatomy anchors on the figure, one per topic (brain sectors / cord+branch)
     this.topicAnchorsF = new Map();
     const anchorFor = (topicId, idx) => {
       if (this.topicAnchorsF.has(topicId)) return this.topicAnchorsF.get(topicId);
       let a;
       if (idx % 3 !== 2) {
-        const ang = idx * 2.399963; // golden-angle sectors of the brain mass
+        const ang = idx * 2.399963;
         a = [
           F.brainC[0] + Math.cos(ang) * F.brainR[0] * 0.55,
           F.brainC[1] + Math.sin(ang) * F.brainR[1] * 0.55,
@@ -291,7 +432,6 @@ export class BrainCloud {
       return best;
     };
 
-    // record time span (for period filtering + normalised entry dates)
     const times = memories.map((m) => Date.parse(m.created_at)).filter((t) => !isNaN(t));
     let spanMin = times.length ? Math.min(...times) : Date.now() - 86400000;
     let spanMax = times.length ? Math.max(...times) : Date.now();
@@ -313,7 +453,8 @@ export class BrainCloud {
       const cy = clamp(cc.y + randn() * CONFIG.clusterBallSpread, 0.04, 0.96);
       const an = this.toNormF(au, av);
       const d = Math.hypot(an.x - spine.x, (an.y - spine.y) * aspect);
-      return { memory: m, au, av, cx, cy, d, group: grp, timeNorm: timeNormOf(m) };
+      const [jx, jy, jr] = hash3(String(m.id));
+      return { memory: m, au, av, cx, cy, d, group: grp, timeNorm: timeNormOf(m), jx, jy, jr };
     });
 
     const maxD = Math.max(...rawPts.map((p) => p.d), 1e-6);
@@ -323,7 +464,6 @@ export class BrainCloud {
       delay: (p.d / maxD) * 0.4,
     }));
 
-    // same-topic nearest + nearest overall links (by anatomy distance)
     const pairs = new Set();
     const key = (a, b) => (a < b ? `${a}:${b}` : `${b}:${a}`);
     this.points.forEach((p, i) => {
@@ -340,79 +480,85 @@ export class BrainCloud {
     this.memoryLinks = [...pairs].map((s) => s.split(':').map(Number));
 
     this.recomputeAmbientClusters();
+    this.computeFormMeta();
     this.refreshPointBuffers();
     this.buildAmbientLinkBuffer();
   }
 
-  /* topic label anchors in world px (blended anatomy<->clusters) */
+  /* topic label anchors: centroid of displayed memory positions */
   topicAnchors() {
-    const out = [];
-    const counts = new Map();
-    for (const p of this.points) counts.set(p.memory.topicId, (counts.get(p.memory.topicId) || 0) + 1);
-    for (const [topicId, grp] of this.groupByTopic) {
-      const sample = this.points.find((p) => p.memory.topicId === topicId);
-      if (!sample) continue;
-      const aF = this.topicAnchorsF.get(topicId) || CONFIG.figure.brainC;
-      const an = this.toNormF(aF[0], aF[1]);
-      const cc = this.topicCentresCluster[grp] || { x: 0.585, y: 0.5 };
-      const e = easeLocal(this.layoutMix, 0.2);
-      const nx = an.x + (cc.x - an.x) * e;
-      const ny = an.y + (cc.y - an.y) * e;
-      out.push({
-        topicId,
-        name: sample.memory.topic.name,
-        hue: sample.memory.topic.hue,
-        count: counts.get(topicId) || 0,
-        wx: nx * this.w,
-        wy: ny * this.h,
-      });
+    const byTopic = new Map();
+    for (const p of this.points) {
+      const id = p.memory.topicId;
+      if (!byTopic.has(id)) byTopic.set(id, { topicId: id, name: p.memory.topic.name, hue: p.memory.topic.hue, count: 0, sx: 0, sy: 0 });
+      const e = byTopic.get(id);
+      const d = this.dispPos(p, true);
+      e.sx += d.x; e.sy += d.y; e.count++;
     }
-    return out;
+    return [...byTopic.values()].map((e) => ({
+      topicId: e.topicId, name: e.name, hue: e.hue, count: e.count,
+      wx: (e.sx / e.count) * this.w, wy: (e.sy / e.count) * this.h,
+    }));
   }
 
   recomputeAmbientClusters() {
     const centres = this.topicCentresCluster;
     const basePull = CONFIG.ambientClusterPull * (centres.length <= 2 ? 0.65 : 1);
     for (const p of this.ambient) {
-      if (!centres.length) { p.cnx = p.nx; p.cny = p.ny; continue; }
-      let best = null, bestD = Infinity;
-      for (const c of centres) {
+      if (!centres.length) { p.cnx = p.nx; p.cny = p.ny; p.group = -1; continue; }
+      let best = null, bestD = Infinity, bestIdx = 0;
+      centres.forEach((c, ci) => {
         const d = (p.nx - c.x) ** 2 + (p.ny - c.y) ** 2;
-        if (d < bestD) { bestD = d; best = c; }
-      }
+        if (d < bestD) { bestD = d; best = c; bestIdx = ci; }
+      });
       const pull = Math.min(0.85, basePull * (0.55 + Math.random() * 0.8));
       p.cnx = p.nx + (best.x - p.nx) * pull;
       p.cny = p.ny + (best.y - p.ny) * pull;
+      p.group = bestIdx;
     }
   }
 
-  /* unified point list for the renderer ('anatomy' | 'clusters') */
-  buildPoints(layout) {
+  palColor(baseHue, baseSat, baseLig, t) {
+    switch (this.palette) {
+      case 'mono': return { hue: baseHue, sat: 8, lig: baseLig };
+      case 'ocean': return { hue: 185 + ((Math.round(baseHue) * 7) % 45), sat: 78, lig: baseLig };
+      case 'lava': return { hue: (45 + 295 * t) % 360, sat: 88, lig: baseLig };
+      default: return { hue: baseHue, sat: baseSat, lig: baseLig };
+    }
+  }
+
+  setPalette(name) {
+    this.palette = name;
+    this.refreshPointBuffers();
+  }
+
+  /* unified point list for the renderer in a given mode */
+  buildPoints(mode, posFn) {
     const { w, h } = this;
     const list = [];
+    const pos = (p, isMem) => (posFn ? posFn(p, isMem) : this.posForAny(p, mode, isMem));
+
     for (const p of this.ambient) {
-      const nx = layout === 'clusters' ? p.cnx : p.nx;
-      const ny = layout === 'clusters' ? p.cny : p.ny;
+      const n = pos(p, false);
+      const c = this.palColor(p.hue, p.sat, p.lig, p.growth);
       list.push({
-        x: nx * w, y: ny * h,
-        hue: p.hue, sat: p.sat, lig: p.lig,
+        x: n.x * w, y: n.y * h,
+        hue: c.hue, sat: c.sat, lig: c.lig,
         size: p.size, alpha: p.alpha,
-        birth: p.growth, delay: p.delay, group: -1, time: p.growth,
+        birth: p.growth, delay: p.delay, group: p.group ?? -1, time: p.growth,
       });
     }
     for (const p of this.points) {
-      let nx, ny;
-      if (layout === 'clusters') { nx = p.cx; ny = p.cy; }
-      else { const an = this.toNormF(p.au, p.av); nx = an.x; ny = an.y; }
-      const hue = p.memory.topic.hue;
+      const n = pos(p, true);
+      const c = this.palColor(p.memory.topic.hue, CONFIG.memorySat, CONFIG.memoryLig, p.timeNorm);
       list.push({
-        x: nx * w, y: ny * h,
-        hue, sat: CONFIG.memorySat, lig: CONFIG.memoryLig,
+        x: n.x * w, y: n.y * h,
+        hue: c.hue, sat: c.sat, lig: c.lig,
         size: CONFIG.memorySize, alpha: 1,
         birth: p.growth, delay: p.delay, group: p.group, time: p.timeNorm,
       });
       list.push({
-        x: nx * w, y: ny * h,
+        x: n.x * w, y: n.y * h,
         r: 1, g: 1, b: 1,
         size: CONFIG.memoryCoreSize, alpha: 1,
         birth: p.growth, delay: p.delay, group: p.group, time: p.timeNorm,
@@ -422,28 +568,102 @@ export class BrainCloud {
   }
 
   refreshPointBuffers() {
-    if (!this.w || !this.h) return;
-    if (this.glOK) {
-      this.renderer.setMorphLists(this.buildPoints('anatomy'), this.buildPoints('clusters'));
+    if (!this.w || !this.h || !this.glOK) return;
+    const from = this._transition
+      ? this.buildPoints(this.modeTo, (p) => p.snap)
+      : this.buildPoints(this.modeFrom);
+    const to = this.buildPoints(this.modeTo);
+    this.renderer.setMorphLists(from, to);
+    if (this._transition) {
+      const cur = this.renderer.morphT;
+      this.renderer.animateMorphTo(1, CONFIG.morphDurationMs * 0.6);
+    } else if (this.viewMode === 'morph') {
       this.renderer.setMorphManual(this.layoutMix);
+    } else {
+      this.renderer.setMorphManual(1);
     }
   }
 
-  /* slider scrub: 0 = anatomy, 1 = clusters */
+  /* ── mode switching ───────────────────────────────────────── */
+  setForm(name) {
+    if (name === 'brain') { this.enterMorphAnimated(); return; }
+    if (!FORM_MODES.includes(name)) return;
+    this.snapshotAll();
+    this.viewMode = 'form';
+    this.modeFrom = this.modeTo;
+    this.modeTo = name;
+    this._transition = true;
+    const from = this.buildPoints(name, (p) => p.snap);
+    const to = this.buildPoints(name);
+    if (this.glOK) {
+      this.renderer.setMorphLists(from, to);
+      this.renderer.animateMorphTo(1, CONFIG.morphDurationMs);
+    } else {
+      this._fbT = 0;
+      this._fbAnim = { kind: 'transition', start: performance.now(), dur: CONFIG.morphDurationMs };
+    }
+  }
+
+  enterMorphAnimated() {
+    if (this.viewMode === 'morph' && !this._transition) return;
+    this.snapshotAll();
+    this.viewMode = 'morphPending';
+    this.modeTo = 'morphBlend';
+    this._transition = true;
+    const from = this.buildPoints('morphBlend', (p) => p.snap);
+    const to = this.buildPoints('morphBlend');
+    if (this.glOK) {
+      this.renderer.setMorphLists(from, to);
+      this.renderer.animateMorphTo(1, CONFIG.morphDurationMs);
+    } else {
+      this._fbT = 0;
+      this._fbAnim = { kind: 'transition', start: performance.now(), dur: CONFIG.morphDurationMs };
+    }
+  }
+
+  /* slider scrub: 0 = anatomy, 1 = clusters (morph view only) */
   setLayoutMix(v) {
     this.layoutMix = clamp(v, 0, 1);
-    this._animFallback = null;
+    this._fbAnim = null;
+    if (this.viewMode !== 'morph' || this._transition) {
+      this.viewMode = 'morph';
+      this._transition = false;
+      this.modeFrom = 'anatomy';
+      this.modeTo = 'clusters';
+      if (this.glOK) {
+        this.renderer.setMorphLists(this.buildPoints('anatomy'), this.buildPoints('clusters'));
+      }
+    }
     if (this.glOK) this.renderer.setMorphManual(this.layoutMix);
+    else this._fbT = this.layoutMix;
   }
 
   toggleLayout() {
+    if (this.viewMode !== 'morph') { this.enterMorphAnimated(); return 'anatomy'; }
     const target = this.layoutMix > 0.5 ? 0 : 1;
     if (this.glOK) {
       this.renderer.animateMorphTo(target, CONFIG.morphDurationMs);
     } else {
-      this._animFallback = { from: this.layoutMix, to: target, start: performance.now(), dur: CONFIG.morphDurationMs };
+      this._fbAnim = { kind: 'layout', from: this.layoutMix, to: target, start: performance.now(), dur: CONFIG.morphDurationMs };
     }
-    return target === 1 ? 'clusters' : 'anatomy';
+    return target ? 'clusters' : 'anatomy';
+  }
+
+  setAxes(x, y) {
+    this.axes = { x, y };
+    if (this.viewMode === 'form') this.setForm(this.modeTo);
+  }
+
+  setCountsMode(b) {
+    this.countsMode = !!b;
+    if (this.viewMode === 'form') this.setForm(this.modeTo);
+  }
+
+  setLinks(b) { this.showLinks = !!b; }
+
+  setFormBounds(b) {
+    this.formBounds = { ...this.formBounds, ...b };
+    if (this.viewMode === 'form') this.setForm(this.modeTo);
   }
 
   setTopicFilter(topicId) {
@@ -520,6 +740,8 @@ export class BrainCloud {
         lig: CONFIG.ambientLig[0] + Math.random() * (CONFIG.ambientLig[1] - CONFIG.ambientLig[0]),
         size: CONFIG.sizeMin + Math.random() * (CONFIG.sizeMax - CONFIG.sizeMin),
         alpha: (CONFIG.ambientAlpha[0] + Math.random() * (CONFIG.ambientAlpha[1] - CONFIG.ambientAlpha[0])) * (p.alphaMul ?? 1),
+        group: -1,
+        jx: Math.random(), jy: Math.random(), jr: Math.random(),
       };
     });
     this.recomputeAmbientClusters();
@@ -563,7 +785,19 @@ export class BrainCloud {
         }
       }
     });
-    this.ambientLinkCoords = new Float32Array(coords);
+    // hard cap: the dense figure would otherwise generate 100k+ segments
+    let finalCoords = coords;
+    const segs = coords.length / 4;
+    const MAXS = CONFIG.linkMaxSegments || 24000;
+    if (segs > MAXS) {
+      const stride = Math.ceil(segs / MAXS);
+      const out = [];
+      for (let i = 0; i < coords.length; i += 4 * stride) {
+        out.push(coords[i], coords[i + 1], coords[i + 2], coords[i + 3]);
+      }
+      finalCoords = out;
+    }
+    this.ambientLinkCoords = new Float32Array(finalCoords);
     if (this.glOK) {
       this.renderer.setLines('amb', this.ambientLinkCoords, [0.75, 0.79, 0.88], CONFIG.linkAlpha);
     }
@@ -582,6 +816,7 @@ export class BrainCloud {
     else { this.canvas.width = Math.round(w * dpr); this.canvas.height = Math.round(h * dpr); }
     this.sampleAmbient();
     this.recomputeAmbientClusters();
+    this.computeFormMeta();
     this.refreshPointBuffers();
     this.buildAmbientLinkBuffer();
   }
@@ -601,23 +836,45 @@ export class BrainCloud {
       const t = clamp((now - this.growthT0) / CONFIG.growthDurationMs, 0, 1);
       this.progress = 1 - Math.pow(1 - t, 3);
     }
-    // fallback morph animation (no WebGL)
-    if (!this.glOK && this._animFallback) {
-      const a = this._animFallback;
+
+    // fallback (no WebGL) animations
+    if (!this.glOK && this._fbAnim) {
+      const a = this._fbAnim;
       const t = clamp((now - a.start) / a.dur, 0, 1);
       const e = 1 - Math.pow(1 - t, 3);
-      this.layoutMix = a.from + (a.to - a.from) * e;
-      if (t >= 1) this._animFallback = null;
+      if (a.kind === 'layout') this.layoutMix = lerp(a.from, a.to, e);
+      else this._fbT = e;
+      if (t >= 1) this._fbAnim = null;
     }
-    if (this.glOK) this.layoutMix = this.renderer.morphT;
 
-    const side = this.layoutMix >= 0.5 ? 'clusters' : 'anatomy';
-    if (side !== this._ambLayout) {
-      this._ambLayout = side;
+    // transition completion (form morphs + return-to-morph blend)
+    const transDone = this.glOK ? !this.renderer.morphing : !this._fbAnim;
+    if (this._transition && transDone) {
+      this._transition = false;
+      if (this.modeTo === 'morphBlend') {
+        this.viewMode = 'morph';
+        this.modeFrom = 'anatomy';
+        this.modeTo = 'clusters';
+        if (this.glOK) {
+          this.renderer.setMorphLists(this.buildPoints('anatomy'), this.buildPoints('clusters'));
+          this.renderer.setMorphManual(this.layoutMix);
+        }
+      }
+    }
+
+    // sync layoutMix from the renderer while in morph view
+    if (this.glOK && this.viewMode === 'morph' && !this._transition) {
+      this.layoutMix = this.renderer.morphT;
+    }
+
+    // ambient-link layout side tracking (morph view only)
+    if (this.viewMode === 'morph') {
+      const side = this.layoutMix >= 0.5 ? 'clusters' : 'anatomy';
       this.layout = side;
-      this.buildAmbientLinkBuffer();
-    } else {
-      this.layout = side;
+      if (side !== this._ambLayout) {
+        this._ambLayout = side;
+        this.buildAmbientLinkBuffer();
+      }
     }
 
     const k = CONFIG.damping;
@@ -638,15 +895,19 @@ export class BrainCloud {
     r.setView(this.cam.x, this.cam.y, this.cam.s);
     r.setReveal(this.progress);
     r.twinkle = CONFIG.twinkle;
+    r.lineAlpha = (this.viewMode === 'morph' && !this._transition) ? 1 : 0;
 
     const coords = [];
-    for (const [i, j] of this.memoryLinks) {
-      const a = this.points[i], b = this.points[j];
-      if (!a || !b) continue;
-      if (a.growth > this.progress || b.growth > this.progress) continue;
-      if (this.topicFilter && a.memory.topicId !== this.topicFilter && b.memory.topicId !== this.topicFilter) continue;
-      const pa = this.pointWorld(a), pb = this.pointWorld(b);
-      coords.push(pa.x, pa.y, pb.x, pb.y);
+    if (this.showLinks) {
+      for (const [i, j] of this.memoryLinks) {
+        const a = this.points[i], b = this.points[j];
+        if (!a || !b) continue;
+        if (a.growth > this.progress || b.growth > this.progress) continue;
+        if (this.topicFilter && a.memory.topicId !== this.topicFilter && b.memory.topicId !== this.topicFilter) continue;
+        if (!this.isInPeriod(a) && !this.isInPeriod(b)) continue;
+        const pa = this.pointWorld(a), pb = this.pointWorld(b);
+        coords.push(pa.x, pa.y, pb.x, pb.y);
+      }
     }
     const hot = this.hovered || this.selected;
     if (hot) {
@@ -663,7 +924,7 @@ export class BrainCloud {
     r.render(now);
   }
 
-  /* Canvas2D fallback (no WebGL): CPU layout blend, anatomy ambient. */
+  /* Canvas2D fallback (no WebGL): CPU layout blend via dispPos. */
   render2D(now) {
     const ctx = this.ctx2d;
     const { w, h, dpr } = this;
@@ -675,9 +936,9 @@ export class BrainCloud {
     ctx.scale(this.cam.s, this.cam.s);
     ctx.translate(-w / 2, -h / 2);
 
-    ctx.strokeStyle = `rgba(190,198,220,${CONFIG.linkAlpha})`;
-    ctx.lineWidth = 1 / this.cam.s;
-    if (this.ambientLinkCoords) {
+    if (this.viewMode === 'morph' && this.ambientLinkCoords) {
+      ctx.strokeStyle = `rgba(190,198,220,${CONFIG.linkAlpha})`;
+      ctx.lineWidth = 1 / this.cam.s;
       const c = this.ambientLinkCoords;
       ctx.beginPath();
       for (let i = 0; i < c.length; i += 4) {
@@ -689,25 +950,25 @@ export class BrainCloud {
 
     for (const p of this.ambient) {
       if (p.growth > this.progress) continue;
-      const e = easeLocal(this.layoutMix, p.delay);
-      const nx = p.nx + (p.cnx - p.nx) * e;
-      const ny = p.ny + (p.cny - p.ny) * e;
+      const d = this.dispPos(p, false);
       const inWin = p.growth >= this.periodNorm.min - 0.02 && p.growth <= this.periodNorm.max + 0.02;
       ctx.globalAlpha = p.alpha * (inWin ? 1 : 0.28);
       ctx.fillStyle = `hsl(${p.hue.toFixed(0)} ${p.sat.toFixed(0)}% ${p.lig.toFixed(0)}%)`;
-      ctx.fillRect(nx * w - p.size / 2, ny * h - p.size / 2, p.size, p.size);
+      ctx.fillRect(d.x * w - p.size / 2, d.y * h - p.size / 2, p.size, p.size);
     }
 
-    ctx.strokeStyle = 'rgba(255,255,255,0.16)';
-    ctx.beginPath();
-    for (const [i, j] of this.memoryLinks) {
-      const a = this.points[i], b = this.points[j];
-      if (!a || !b) continue;
-      const pa = this.pointWorld(a), pb = this.pointWorld(b);
-      ctx.moveTo(pa.x, pa.y);
-      ctx.lineTo(pb.x, pb.y);
+    if (this.showLinks) {
+      ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+      ctx.beginPath();
+      for (const [i, j] of this.memoryLinks) {
+        const a = this.points[i], b = this.points[j];
+        if (!a || !b) continue;
+        const pa = this.pointWorld(a), pb = this.pointWorld(b);
+        ctx.moveTo(pa.x, pa.y);
+        ctx.lineTo(pb.x, pb.y);
+      }
+      ctx.stroke();
     }
-    ctx.stroke();
 
     for (const p of this.points) {
       if (p.growth > this.progress) continue;

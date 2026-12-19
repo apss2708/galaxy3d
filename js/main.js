@@ -3,7 +3,7 @@
    ========================================================================== */
 
 import { CONFIG, detectProfile } from './config.js';
-import { BrainCloud } from './brain.js';
+import { BrainCloud, FORM_MODES, FORM_LABELS } from './brain.js';
 import { loadData, askLive, askLocal, saveLive, fmtDate, truncate } from './data.js';
 
 const profile = detectProfile();
@@ -640,6 +640,7 @@ function setActiveNav(view) {
 
 function closeContext() {
   els.contextPanel.hidden = true;
+  if (cloud.viewMode === 'form') cloud.setForm('brain');
 }
 
 function openContext(view) {
@@ -700,7 +701,10 @@ function openContext(view) {
   els.contextPanel.hidden = false;
   setActiveNav(view);
 
-  if (view === 'tables' && typeof buildTableBuilder === 'function') buildTableBuilder();
+  if (view === 'tables' && typeof buildTableBuilder === 'function') {
+    cloud.setFormBounds(formBoundsForContext());
+    buildTableBuilder();
+  }
   const addToday = $('ctx-add-today');
   if (addToday) addToday.addEventListener('click', () => openAdd());
 }
@@ -738,6 +742,7 @@ document.querySelectorAll('#side-nav [data-view]').forEach((btn) => {
     if (view === 'brain') {
       closeContext();
       openPanel(null);
+      cloud.setForm('brain');
       cloud.resetView();
       setActiveNav('brain');
     } else if (view === 'write' || view === 'add') {
@@ -779,11 +784,10 @@ function drawMinimap() {
   const step = Math.max(1, Math.ceil(cloud.ambient.length / 2600));
   for (let i = 0; i < cloud.ambient.length; i += step) {
     const p = cloud.ambient[i];
-    const nx = p.nx + (p.cnx - p.nx) * smooth;
-    const ny = p.ny + (p.cny - p.ny) * smooth;
+    const d = cloud.ambientDisplayNorm(p);
     ctx.globalAlpha = 0.75;
     ctx.fillStyle = `hsl(${p.hue.toFixed(0)} ${p.sat.toFixed(0)}% ${p.lig.toFixed(0)}%)`;
-    ctx.fillRect(nx * W, ny * H, 2, 2);
+    ctx.fillRect(d.x * W, d.y * H, 2, 2);
   }
   for (const p of cloud.points) {
     const d = cloud.displayNorm(p);
@@ -801,11 +805,66 @@ function maybeDrawMinimap() {
   if (b !== minimapBucket) { minimapBucket = b; drawMinimap(); }
 }
 
+/* ── table builder (context column) + palette ──────────────── */
+function formBoundsForContext() {
+  const W = innerWidth, H = innerHeight;
+  return {
+    x0: W > 860 ? Math.min(216 / W, 0.4) : 0.06,
+    x1: W > 860 ? Math.max(0.45, (W - 376) / W) : 0.94,
+    y0: 0.13,
+    y1: Math.max(0.62, 1 - 124 / H),
+  };
+}
+function buildTableBuilder() {
+  const host = $('table-builder');
+  if (!host) return;
+  const cur = cloud.viewMode === 'form' ? cloud.modeTo : null;
+  host.innerHTML = `
+    <div class="ctx-head">Form</div>
+    <div class="form-grid">${FORM_MODES.map((f) => `<button data-form="${f}" class="${cur === f ? 'active' : ''}">${FORM_LABELS[f]}</button>`).join('')}</div>
+    <div class="ctx-head">Axes</div>
+    <label class="ctx-field">Across
+      <select id="ax-x"><option value="folder">Folder</option><option value="time">Time</option></select>
+    </label>
+    <label class="ctx-field">Down
+      <select id="ax-y"><option value="folder">Folder</option><option value="time">Time</option></select>
+    </label>
+    <div class="ctx-head">Options</div>
+    <label class="ctx-check"><input type="checkbox" id="opt-counts" ${cloud.countsMode ? 'checked' : ''}> Scale by count</label>
+    <label class="ctx-check"><input type="checkbox" id="opt-links" ${cloud.showLinks ? 'checked' : ''}> Links</label>
+    <p class="ctx-sub" style="margin-top:18px">The same record, six ways of seeing it. Pick a form and every point morphs into place. Brain in the sidebar returns to mindsight.</p>`;
+
+  const axX = $('ax-x'), axY = $('ax-y');
+  axX.value = cloud.axes.x;
+  axY.value = cloud.axes.y;
+  host.querySelectorAll('[data-form]').forEach((b) => {
+    b.addEventListener('click', () => {
+      cloud.setForm(b.dataset.form);
+      host.querySelectorAll('[data-form]').forEach((x) => x.classList.toggle('active', x === b));
+    });
+  });
+  axX.addEventListener('change', () => cloud.setAxes(axX.value, axY.value));
+  axY.addEventListener('change', () => cloud.setAxes(axX.value, axY.value));
+  $('opt-counts').addEventListener('change', (e) => cloud.setCountsMode(e.target.checked));
+  $('opt-links').addEventListener('change', (e) => cloud.setLinks(e.target.checked));
+}
+
+const paletteSelect = $('palette-select');
+if (paletteSelect) {
+  paletteSelect.addEventListener('change', () => cloud.setPalette(paletteSelect.value));
+}
+
 /* ── resize ─────────────────────────────────────────────────── */
 let resizeTimer = null;
 addEventListener('resize', () => {
   clearTimeout(resizeTimer);
-  resizeTimer = setTimeout(() => { cloud.resize(); drawActivity(); drawMinimap(); minimapBucket = -1; }, 180);
+  resizeTimer = setTimeout(() => {
+    cloud.resize();
+    drawActivity();
+    drawMinimap();
+    minimapBucket = -1;
+    if (cloud.viewMode === 'form') cloud.setFormBounds(formBoundsForContext());
+  }, 180);
 });
 
 /* ── helpers ────────────────────────────────────────────────── */

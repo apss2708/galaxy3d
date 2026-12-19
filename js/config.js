@@ -61,7 +61,8 @@ export const CONFIG = {
 
   /* faint ambient neighbour links */
   linkDistance: 16,
-  linkChance: 0.035,
+  linkChance: 0.012,
+  linkMaxSegments: 24000,
   linkAlpha: 0.055,
 
   /* memory points (the actual entries — larger, topic-coloured) */

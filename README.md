@@ -27,6 +27,11 @@ pan, scroll to zoom, hover for a preview, click to open the entry.
   the scrubber to any date, drag across the activity bars to select a
   period, or click a year/month in the MONTHS ledger. The period applies
   everywhere at once (entries outside it ghost out; ambient dims).
+- **Tables view** — sidebar → Tables opens the six forms from the reels
+  (Grid, Stream, Chord, Polar, Nodes, Lines). Pick a form and every point
+  morphs into place; Axes (Folder/Time), Scale-by-count, and Links
+  toggles reshape it. Brain in the sidebar returns to mindsight. The
+  legend footer switches data palettes (Rainbow/Mono/Ocean/Lava).
 - **Open any entry** — hover for a preview tooltip, click for the full
   panel: folder, date, source, tags, and its sha256 seal when present.
 - **Ask in plain words** — bottom bar answers from your record with
