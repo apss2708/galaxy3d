@@ -13,6 +13,10 @@ pan, scroll to zoom, hover for a preview, click to open the entry.
   your entries sit in it as larger topic-coloured squares with white cores,
   clustered by folder and faintly linked. The cloud grows outward from a
   spine point on load, then holds still.
+- **Layout morph** — the *Layout: Anatomy ↔ Clusters* button (or `M`)
+  tweens all ~45,000 points between the anatomical spread and tight
+  per-folder clusters, entirely on the GPU (WebGL point engine, one draw
+  call, per-point staggered morphs in the vertex shader).
 - **Open any entry** — hover for a preview tooltip, click for the full
   panel: folder, date, source, tags, and its sha256 seal when present.
 - **Ask in plain words** — bottom bar answers from your record with
@@ -63,6 +67,7 @@ galaxy3d/
 ├── js/
 │   ├── config.js       # ⭐ cloud + camera parameters
 │   ├── brain.js        # silhouette sampling, memory placement, camera, picking
+│   ├── renderer.js     # WebGL point engine: GPU morphs, reveal, highlight-dim
 │   ├── data.js         # live fetch / demo fallback, ask (live+local), save
 │   └── main.js         # wiring: legend, panel, ask, ⌘K, add-entry, keys
 └── docs/screenshot.png
@@ -77,6 +82,7 @@ galaxy3d/
 | Growth | `spine`, `growthDurationMs` |
 | Ambient colour field | `hueStops`, `hueJitter`, `outlierChance`, `ambientSat/Lig/Alpha` |
 | Memory points | `memorySize`, `memoryCoreSize`, `topicHues`, `clusterSpread` |
+| Morph + dimming | `morphDurationMs`, `dimAlpha`, `twinkle`, `clusterRing`, `ambientClusterPull` |
 | Camera | `scaleMin/Max`, `damping` |
 
 `prefers-reduced-motion` renders the finished cloud instantly;

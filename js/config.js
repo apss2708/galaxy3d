@@ -4,11 +4,19 @@
 
 export const CONFIG = {
   /* ambient filler specks (the silhouette body) */
-  ambientDesktop: 15000,
-  ambientMobile: 6500,
+  ambientDesktop: 45000,
+  ambientMobile: 9000,
 
   /* cloud grows outward from the spine, then holds still */
   growthDurationMs: 2600,
+
+  /* GPU layout morph (anatomy <-> clusters) */
+  morphDurationMs: 1500,
+  dimAlpha: 0.10,          // non-highlighted groups when a folder is isolated
+  twinkle: 0.10,           // near-static, like the reference
+  clusterRing: { cx: 0.585, cy: 0.50, radius: 0.27 },
+  clusterBallSpread: 0.045,
+  ambientClusterPull: 0.55,
 
   /* silhouette: union of rotated ellipses in canvas-normalised coords */
   ellipses: [
@@ -36,7 +44,7 @@ export const CONFIG = {
 
   /* faint ambient neighbour links */
   linkDistance: 16,
-  linkChance: 0.07,
+  linkChance: 0.035,
   linkAlpha: 0.055,
 
   /* memory points (the actual entries — larger, topic-coloured) */

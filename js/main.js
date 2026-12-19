@@ -281,9 +281,16 @@ $('add-submit').addEventListener('click', async () => {
   if (data.live) saveLive(data.api, memory);
 });
 
-/* ── reset / home / keys ────────────────────────────────────── */
+/* ── reset / home / layout / keys ───────────────────────────── */
 $('btn-reset').addEventListener('click', () => cloud.resetView());
 $('logo-home').addEventListener('click', (e) => { e.preventDefault(); cloud.resetView(); openPanel(null); });
+
+const btnLayout = $('btn-layout');
+function toggleLayout() {
+  const layout = cloud.toggleLayout();
+  btnLayout.textContent = layout === 'clusters' ? 'Layout: Clusters' : 'Layout: Anatomy';
+}
+btnLayout.addEventListener('click', toggleLayout);
 
 addEventListener('keydown', (e) => {
   const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '');
@@ -296,6 +303,8 @@ addEventListener('keydown', (e) => {
     e.preventDefault(); openPalette();
   } else if (e.key === '0' && !typing) {
     cloud.resetView();
+  } else if (e.key.toLowerCase() === 'm' && !typing) {
+    toggleLayout();
   }
 });
 
@@ -320,6 +329,13 @@ window.brainApp = {
     const p = cloud.points.find((pt) => pt.memory.id === id);
     return p ? cloud.projectPoint(p) : null;
   },
+  rendererInfo: () => ({
+    glOK: cloud.glOK,
+    points: cloud.renderer?.count ?? cloud.ambient.length,
+    morphT: cloud.renderer?.morphT ?? 1,
+    morphing: cloud.renderer?.morphing ?? false,
+    layout: cloud.layout,
+  }),
 };
 console.info(
   '%c NEBULA ATLAS %c your brain is live — tune js/config.js, ⌘K to search ',

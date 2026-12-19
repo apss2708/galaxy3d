@@ -1,0 +1,369 @@
+/* ==========================================================================
+   renderer.js — WebGL point engine (foundation for mindsight).
+   One draw call for every point; layout morphs run entirely on the GPU
+   (per-point staggered interpolation in the vertex shader), so switching
+   layouts/forms is a uniform update, not 45k CPU lerps.
+   ========================================================================== */
+
+const VERT = `
+  attribute vec2  aPos;      // from-position (world px)
+  attribute vec2  aPosTo;    // to-position (world px)
+  attribute vec3  aColor;
+  attribute float aSize;     // css px diameter
+  attribute float aAlpha;    // from alpha
+  attribute float aAlphaTo;  // to alpha
+  attribute float aBirth;    // reveal order 0..1 (spine-out growth)
+  attribute float aDelay;    // morph stagger 0..0.45
+  attribute float aGroup;    // topic group id (-1 = ambient)
+
+  uniform vec2  uCanvas;     // css px size
+  uniform vec3  uCam;        // x offset, y offset, scale
+  uniform float uMorph;      // 0..1 layout morph progress
+  uniform float uReveal;     // 0..1 growth reveal
+  uniform float uHighlight;  // group id to keep lit (-1 = all)
+  uniform float uDimAlpha;   // alpha multiplier for non-highlighted
+  uniform float uPointScale; // dpr * cam.scale
+  uniform float uTime;
+  uniform float uTwinkle;
+
+  varying vec3  vColor;
+  varying float vAlpha;
+
+  void main() {
+    // staggered morph with smoothstep easing, on the GPU
+    float local = clamp((uMorph - aDelay) / 0.55, 0.0, 1.0);
+    float e = local * local * (3.0 - 2.0 * local);
+    vec2 pos = mix(aPos, aPosTo, e);
+    float alpha = mix(aAlpha, aAlphaTo, e);
+
+    // world (css px) -> screen (css px) -> clip
+    vec2 p = (pos - uCanvas * 0.5) * uCam.z + uCanvas * 0.5 + uCam.xy;
+    gl_Position = vec4(p / uCanvas * 2.0 - 1.0, 0.0, 1.0);
+    gl_Position.y = -gl_Position.y;
+
+    gl_PointSize = max(aSize * uPointScale, 1.0);
+
+    // growth reveal: points appear in birth order
+    float rev = smoothstep(aBirth, aBirth + 0.05, uReveal);
+
+    // highlight / dim by group
+    float lit = (uHighlight < -0.5 || abs(aGroup - uHighlight) < 0.5) ? 1.0 : uDimAlpha;
+
+    // whisper-quiet twinkle (the reference is nearly static)
+    float tw = 1.0 - uTwinkle * 0.5 + uTwinkle * 0.5 * sin(uTime * 1.4 + aDelay * 90.0);
+
+    vColor = aColor;
+    vAlpha = alpha * rev * lit * tw;
+  }
+`;
+
+const FRAG = `
+  precision mediump float;
+  varying vec3  vColor;
+  varying float vAlpha;
+
+  void main() {
+    vec2 pc = gl_PointCoord - 0.5;
+    float d = max(abs(pc.x), abs(pc.y));
+    float edge = smoothstep(0.5, 0.40, d);
+    float a = vAlpha * edge;
+    if (a < 0.003) discard;
+    gl_FragColor = vec4(vColor, a);
+  }
+`;
+
+const LINE_VERT = `
+  attribute vec2 aPos;
+  uniform vec2 uCanvas;
+  uniform vec3 uCam;
+  void main() {
+    vec2 p = (aPos - uCanvas * 0.5) * uCam.z + uCanvas * 0.5 + uCam.xy;
+    gl_Position = vec4(p / uCanvas * 2.0 - 1.0, 0.0, 1.0);
+    gl_Position.y = -gl_Position.y;
+  }
+`;
+
+const LINE_FRAG = `
+  precision mediump float;
+  uniform vec4 uColor;
+  void main() { gl_FragColor = uColor; }
+`;
+
+function compile(gl, type, src) {
+  const sh = gl.createShader(type);
+  gl.shaderSource(sh, src);
+  gl.compileShader(sh);
+  if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+    console.error('shader compile:', gl.getShaderInfoLog(sh));
+    return null;
+  }
+  return sh;
+}
+
+function program(gl, vs, fs) {
+  const p = gl.createProgram();
+  gl.attachShader(p, compile(gl, gl.VERTEX_SHADER, vs));
+  gl.attachShader(p, compile(gl, gl.FRAGMENT_SHADER, fs));
+  gl.linkProgram(p);
+  return gl.getProgramParameter(p, gl.LINK_STATUS) ? p : null;
+}
+
+const hslToRgb = (h, s, l) => {
+  h = ((h % 360) + 360) % 360 / 360;
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+  const p = 2 * l - q;
+  const f = (t) => {
+    if (t < 0) t += 1;
+    if (t > 1) t -= 1;
+    if (t < 1 / 6) return p + (q - p) * 6 * t;
+    if (t < 1 / 2) return q;
+    if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+    return p;
+  };
+  return [f(h + 1 / 3), f(h), f(h - 1 / 3)];
+};
+
+export class PointsRenderer {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.ok = false;
+    this.count = 0;
+    this.morphT = 1;
+    this._morphStart = 0;
+    this._morphDur = 0;
+    this.view = { x: 0, y: 0, s: 1 };
+    this.reveal = 1;
+    this.highlight = -1;
+    this.dimAlpha = 0.1;
+    this.twinkle = 0.1;
+    this.w = 0;
+    this.h = 0;
+    this.dpr = 1;
+    this.lineAlpha = 1;    // multiplier for ambient links
+    this.memLineAlpha = 1; // multiplier for memory links
+    this._cur = null;      // JS copy of current targets (pos/alpha lanes)
+
+    const gl = canvas.getContext('webgl', {
+      alpha: false,
+      antialias: false,
+      depth: false,
+      stencil: false,
+      powerPreference: 'high-performance',
+    });
+    if (!gl) return;
+
+    const prog = program(gl, VERT, FRAG);
+    const lineProg = program(gl, LINE_VERT, LINE_FRAG);
+    if (!prog || !lineProg) return;
+
+    this.gl = gl;
+    this.prog = prog;
+    this.lineProg = lineProg;
+    this.u = {};
+    for (const n of ['uCanvas', 'uCam', 'uMorph', 'uReveal', 'uHighlight', 'uDimAlpha', 'uPointScale', 'uTime', 'uTwinkle']) {
+      this.u[n] = gl.getUniformLocation(prog, n);
+    }
+    this.lu = {
+      uCanvas: gl.getUniformLocation(lineProg, 'uCanvas'),
+      uCam: gl.getUniformLocation(lineProg, 'uCam'),
+      uColor: gl.getUniformLocation(lineProg, 'uColor'),
+    };
+    this.loc = {};
+    for (const n of ['aPos', 'aPosTo', 'aColor', 'aSize', 'aAlpha', 'aAlphaTo', 'aBirth', 'aDelay', 'aGroup']) {
+      this.loc[n] = gl.getAttribLocation(prog, n);
+    }
+    this.lineLoc = gl.getAttribLocation(lineProg, 'aPos');
+
+    gl.disable(gl.DEPTH_TEST);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    this.ok = true;
+  }
+
+  resize(w, h, dpr) {
+    this.w = w; this.h = h; this.dpr = dpr;
+    if (!this.ok) return;
+    this.canvas.width = Math.round(w * dpr);
+    this.canvas.height = Math.round(h * dpr);
+    this.gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+  }
+
+  setView(x, y, s) { this.view = { x, y, s }; }
+  setReveal(v) { this.reveal = v; }
+  setHighlight(groupIdx) { this.highlight = groupIdx == null ? -1 : groupIdx; }
+  setDimAlpha(a) { this.dimAlpha = a; }
+
+  _pack(list, to) {
+    // list items: {x,y,hue,sat,lig,size,alpha(group alpha),birth,delay,group}
+    // or {x,y,r,g,b,...}. Returns packed arrays object.
+    const n = list.length;
+    const pos = new Float32Array(n * 2);
+    const col = new Float32Array(n * 3);
+    const size = new Float32Array(n);
+    const alp = new Float32Array(n);
+    const birth = new Float32Array(n);
+    const delay = new Float32Array(n);
+    const grp = new Float32Array(n);
+
+    for (let i = 0; i < n; i++) {
+      const p = list[i];
+      pos[i * 2] = p.x; pos[i * 2 + 1] = p.y;
+      let rgb;
+      if (p.r !== undefined) rgb = [p.r, p.g, p.b];
+      else rgb = hslToRgb(p.hue, p.sat, p.lig);
+      col[i * 3] = rgb[0]; col[i * 3 + 1] = rgb[1]; col[i * 3 + 2] = rgb[2];
+      size[i] = p.size;
+      alp[i] = p.alpha;
+      birth[i] = p.birth;
+      delay[i] = p.delay;
+      grp[i] = p.group;
+    }
+    return { pos, col, size, alp, birth, delay, grp, n };
+  }
+
+  _upload(packed) {
+    const gl = this.gl;
+    if (this.bufs) for (const b of Object.values(this.bufs)) gl.deleteBuffer(b);
+    const mk = (data, itemSize, loc) => {
+      const buf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+      return buf;
+    };
+    this.bufs = {
+      aPos: mk(packed.pos, 2),
+      aPosTo: mk(packed.pos.slice(), 2),
+      aColor: mk(packed.col, 3),
+      aSize: mk(packed.size, 1),
+      aAlpha: mk(packed.alp, 1),
+      aAlphaTo: mk(packed.alp.slice(), 1),
+      aBirth: mk(packed.birth, 1),
+      aDelay: mk(packed.delay, 1),
+      aGroup: mk(packed.grp, 1),
+    };
+    this._cur = {
+      pos: packed.pos.slice(),
+      alp: packed.alp.slice(),
+      packed,
+    };
+    this.count = packed.n;
+    this.morphT = 1;
+  }
+
+  /** Snap all points to a layout (no animation). */
+  setPoints(list) {
+    if (!this.ok) return;
+    this._upload(this._pack(list));
+  }
+
+  /** Animate every point to a new layout (GPU morph). Same count required. */
+  morphTo(list, durationMs = 1500) {
+    if (!this.ok || !this._cur) { this.setPoints(list); return; }
+    const packed = this._pack(list);
+    if (packed.n !== this.count) { this.setPoints(list); return; }
+    const gl = this.gl;
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.bufs.aPos);
+    gl.bufferData(gl.ARRAY_BUFFER, this._cur.pos, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.bufs.aPosTo);
+    gl.bufferData(gl.ARRAY_BUFFER, packed.pos, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.bufs.aAlpha);
+    gl.bufferData(gl.ARRAY_BUFFER, this._cur.alp, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.bufs.aAlphaTo);
+    gl.bufferData(gl.ARRAY_BUFFER, packed.alp, gl.STATIC_DRAW);
+    // colour/size/birth/delay/group of the target layout
+    const up = (name, data) => {
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.bufs[name]);
+      gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+    };
+    up('aColor', packed.col);
+    up('aSize', packed.size);
+    up('aBirth', packed.birth);
+    up('aDelay', packed.delay);
+    up('aGroup', packed.grp);
+
+    this._cur.pos = packed.pos.slice();
+    this._cur.alp = packed.alp.slice();
+    this._cur.packed = packed;
+    this._morphStart = performance.now();
+    this._morphDur = Math.max(durationMs, 1);
+    this.morphT = 0;
+  }
+
+  get morphing() { return this.morphT < 1; }
+
+  /** Line buffers: two sets (ambient links, memory links). Positions = world px pairs. */
+  setLines(which, coords, color, alpha) {
+    if (!this.ok) return;
+    const gl = this.gl;
+    const key = which === 'mem' ? 'memBuf' : 'ambBuf';
+    if (!this[key]) this[key] = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, this[key]);
+    gl.bufferData(gl.ARRAY_BUFFER, coords, gl.DYNAMIC_DRAW);
+    this[key + 'Count'] = coords.length / 2;
+    this[key + 'Color'] = color;
+    this[key + 'Alpha'] = alpha;
+  }
+
+  render(now) {
+    if (!this.ok) return;
+    const gl = this.gl;
+    const { w, h, dpr, view } = this;
+
+    if (this.morphT < 1) {
+      const t = clamp01((now - this._morphStart) / this._morphDur);
+      this.morphT = 1 - Math.pow(1 - t, 3);
+      if (t >= 1) this.morphT = 1;
+    }
+
+    gl.viewport(0, 0, Math.round(w * dpr), Math.round(h * dpr));
+    gl.clearColor(0, 0, 0, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+
+    // lines first (under points)
+    gl.useProgram(this.lineProg);
+    gl.uniform2f(this.lu.uCanvas, w, h);
+    gl.uniform3f(this.lu.uCam, view.x, view.y, view.s);
+    const drawLines = (bufKey, alphaMul) => {
+      const count = this[bufKey + 'Count'] || 0;
+      if (!count) return;
+      const c = this[bufKey + 'Color'] || [1, 1, 1];
+      gl.uniform4f(this.lu.uColor, c[0], c[1], c[2], this[bufKey + 'Alpha'] * alphaMul);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this[bufKey]);
+      gl.enableVertexAttribArray(this.lineLoc);
+      gl.vertexAttribPointer(this.lineLoc, 2, gl.FLOAT, false, 0, 0);
+      gl.drawArrays(gl.LINES, 0, count);
+      gl.disableVertexAttribArray(this.lineLoc);
+    };
+    drawLines('ambBuf', this.morphing ? 0.25 : this.lineAlpha);
+    drawLines('memBuf', this.memLineAlpha);
+
+    // points
+    gl.useProgram(this.prog);
+    gl.uniform2f(this.u.uCanvas, w, h);
+    gl.uniform3f(this.u.uCam, view.x, view.y, view.s);
+    gl.uniform1f(this.u.uMorph, this.morphT);
+    gl.uniform1f(this.u.uReveal, this.reveal);
+    gl.uniform1f(this.u.uHighlight, this.highlight);
+    gl.uniform1f(this.u.uDimAlpha, this.dimAlpha);
+    gl.uniform1f(this.u.uPointScale, dpr * view.s);
+    gl.uniform1f(this.u.uTime, now * 0.001);
+    gl.uniform1f(this.u.uTwinkle, this.twinkle);
+
+    const bind = (name, itemSize) => {
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.bufs[name]);
+      gl.enableVertexAttribArray(this.loc[name]);
+      gl.vertexAttribPointer(this.loc[name], itemSize, gl.FLOAT, false, 0, 0);
+    };
+    bind('aPos', 2); bind('aPosTo', 2); bind('aColor', 3); bind('aSize', 1);
+    bind('aAlpha', 1); bind('aAlphaTo', 1); bind('aBirth', 1); bind('aDelay', 1); bind('aGroup', 1);
+
+    gl.drawArrays(gl.POINTS, 0, this.count);
+
+    for (const name of Object.keys(this.bufs)) gl.disableVertexAttribArray(this.loc[name]);
+  }
+}
+
+function clamp01(v) { return Math.min(1, Math.max(0, v)); }
+
+export { hslToRgb };
