@@ -18,8 +18,44 @@
   <!-- Interactive brain cloud (the app itself) -->
   <canvas id="brain"></canvas>
 
+  <!-- ── Sidebar (app shell) ───────────────────────────────────── -->
+  <aside id="sidebar" aria-label="App navigation">
+    <div class="side-brand"><strong>nebula</strong>atlas<span class="side-tick"></span></div>
+    <button id="side-search" class="side-search" type="button">
+      <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
+      <span>Ask or search</span><kbd>⌘K</kbd>
+    </button>
+    <nav id="side-nav" class="side-nav" aria-label="Views">
+      <button data-view="brain" class="active">Brain</button>
+      <button data-view="notes">Notes</button>
+      <button data-view="living">Living files</button>
+      <button data-view="tables">Tables</button>
+      <button data-view="write">Write</button>
+      <button data-view="today">Today</button>
+      <button data-view="add">+ Add</button>
+      <button data-view="review">Review</button>
+      <div class="more-wrap">
+        <button data-view="more" aria-haspopup="menu">More ▾</button>
+        <div id="more-menu" class="more-menu" hidden role="menu">
+          <button id="more-reset" role="menuitem">Reset view</button>
+          <button id="more-export" role="menuitem">Export brain (JSON)</button>
+          <button id="more-demo" role="menuitem">Demo data</button>
+          <button id="more-live" role="menuitem">Live data</button>
+          <a href="https://github.com/apss2708/galaxy3d" target="_blank" rel="noopener" role="menuitem">GitHub</a>
+        </div>
+      </div>
+    </nav>
+    <canvas id="minimap" width="336" height="200" aria-hidden="true"></canvas>
+    <details id="months-ledger" class="months-ledger" open>
+      <summary>Months <span id="months-total" class="tl-count"></span></summary>
+      <div id="months-list" class="months-list"></div>
+    </details>
+    <div id="ai-status" class="side-status">NO AI RUNNING NOW</div>
+  </aside>
+
   <!-- ── Top nav ─────────────────────────────────────────────── -->
   <header class="topnav">
+    <button id="btn-menu" class="btn small" aria-label="Toggle navigation">☰</button>
     <a class="logo" href="#" id="logo-home" aria-label="nebulaatlas home"><strong>nebula</strong>atlas</a>
     <nav class="topnav-actions" aria-label="App actions">
       <button id="btn-add" class="btn">＋ Entry</button>
@@ -36,12 +72,6 @@
     <h1>Your second brain,<br />building itself.</h1>
     <p class="subtitle">Every glowing point is an entry from your own record. Drag to explore — click a bright point to open it.</p>
   </div>
-
-  <!-- ── Months ledger (time period selection) ───────────────── -->
-  <details id="months-ledger" class="months-ledger" open>
-    <summary>Months <span id="months-total" class="tl-count"></span></summary>
-    <div id="months-list" class="months-list"></div>
-  </details>
 
   <!-- ── Folders legend ──────────────────────────────────────── -->
   <aside class="legend" aria-label="Folders">
@@ -66,6 +96,12 @@
     </dl>
     <p class="panel-seal" id="panel-seal"></p>
     <button id="panel-centre" class="btn solid">Centre point</button>
+  </aside>
+
+  <!-- ── Context column (Notes / Living files / Tables / Review…) ── -->
+  <aside id="context-panel" class="panel context-panel" hidden aria-live="polite">
+    <button id="context-close" class="icon-btn" aria-label="Close panel">✕</button>
+    <div id="context-body"></div>
   </aside>
 
   <!-- ── Ask ─────────────────────────────────────────────────── -->

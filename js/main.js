@@ -38,6 +38,14 @@ const els = {
   monthsTotal: $('months-total'),
   monthsLedger: $('months-ledger'),
   activity: $('activity'),
+  sidebar: $('sidebar'),
+  sideSearch: $('side-search'),
+  contextPanel: $('context-panel'),
+  contextBody: $('context-body'),
+  minimap: $('minimap'),
+  aiStatus: $('ai-status'),
+  btnMenu: $('btn-menu'),
+  moreMenu: $('more-menu'),
 };
 
 let data = { topics: [], memories: [], live: false, api: '' };
@@ -55,6 +63,7 @@ async function init() {
   data = await loadData(demo ? '' : profile.api);
   applyData();
   els.legendSource.textContent = data.live ? 'live · second-brain' : 'demo data';
+  setStatus(data.live ? 'SECOND-BRAIN LINKED' : 'NO AI RUNNING NOW');
   els.legendSource.title = data.live
     ? 'Showing your real second-brain entries'
     : 'Backend not reachable — showing demo entries. Start second-brain on :8000 for your real brain.';
@@ -68,6 +77,8 @@ function applyData() {
   buildMonthsLedger();
   buildActivityBuckets();
   applyPeriod(0, 1);
+  minimapBucket = -1;
+  drawMinimap();
 }
 
 /* ── legend ─────────────────────────────────────────────────── */
@@ -113,6 +124,7 @@ function openPanel(point) {
   selectedPoint = point;
   cloud.select(point);
   if (!point) { els.panel.hidden = true; return; }
+  els.contextPanel.hidden = true;
   const m = point.memory;
   const dot = $('panel-dot');
   dot.style.background = `hsl(${m.topic.hue} 88% 64%)`;
@@ -347,6 +359,7 @@ async function runAsk(query) {
   els.answer.hidden = false;
   els.answerText.textContent = 'Searching your record…';
   els.answerCites.innerHTML = '';
+  setStatus('ASKING YOUR RECORD…');
 
   let result = data.live ? await askLive(data.api, query) : null;
   const local = askLocal(data.memories, query);
@@ -373,6 +386,7 @@ async function runAsk(query) {
     els.answerText.textContent = local.answer;
     els.answerCites.innerHTML = '';
   }
+  setStatus(data.live ? 'SECOND-BRAIN LINKED' : 'NO AI RUNNING NOW');
 }
 
 function renderCites(citationMemories) {
@@ -588,6 +602,7 @@ function updateLabels() {
 
 function labelLoop() {
   updateLabels();
+  if (typeof maybeDrawMinimap === 'function') maybeDrawMinimap();
   if (!layoutSlider.dataset.dragging && document.activeElement !== layoutSlider) {
     const v = Math.round((cloud.layoutMix || 0) * 1000);
     if (Number(layoutSlider.value) !== v) layoutSlider.value = v;
@@ -612,11 +627,185 @@ addEventListener('keydown', (e) => {
   }
 });
 
+/* ── app shell: sidebar nav, context column, minimap, status ── */
+function setStatus(text) {
+  if (els.aiStatus) els.aiStatus.textContent = text;
+}
+
+function setActiveNav(view) {
+  document.querySelectorAll('#side-nav > button, #side-nav .more-wrap > button').forEach((b) => {
+    b.classList.toggle('active', b.dataset.view === view);
+  });
+}
+
+function closeContext() {
+  els.contextPanel.hidden = true;
+}
+
+function openContext(view) {
+  els.panel.hidden = true;
+  const byDate = [...data.memories].sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+  const itemBtn = (m) => `
+    <button class="ctx-item" data-mem-id="${m.id}">
+      <span class="ctx-item-topic" style="color:hsl(${m.topic.hue} 88% 72%)">${escapeHtml(m.topic.name)}</span>
+      <span class="ctx-item-text">${escapeHtml(truncate(m.content, 150))}</span>
+      <span class="ctx-item-meta">${fmtDate(m.created_at)} · ${escapeHtml(m.source)}${m.tags.length ? ' · ' + m.tags.map((t) => '#' + escapeHtml(t)).join(' ') : ''}</span>
+    </button>`;
+
+  let html = '';
+  if (view === 'notes') {
+    html = `<h2 class="ctx-title">Notes</h2>
+      <p class="ctx-sub">Every entry in your record, newest first. Click one to open it in the brain.</p>
+      <div class="ctx-list">${byDate.map(itemBtn).join('') || '<p class="ctx-sub">No entries yet.</p>'}</div>`;
+  } else if (view === 'living') {
+    const sections = data.topics
+      .filter((t) => byDate.some((m) => m.topicId === t.id))
+      .map((t) => {
+        const items = byDate.filter((m) => m.topicId === t.id);
+        return `<div class="ctx-head" style="color:hsl(${t.hue} 88% 75%)">${escapeHtml(t.name)} · living file</div>
+          <div class="ctx-list">${items.map(itemBtn).join('')}</div>`;
+      }).join('');
+    html = `<h2 class="ctx-title">Living files</h2>
+      <p class="ctx-sub">One self-updating page per area of your work — rebuilt from your record as it grows, every line traceable to its entry.</p>
+      ${sections || '<p class="ctx-sub">Nothing filed yet.</p>'}`;
+  } else if (view === 'today') {
+    const todayStr = new Date().toDateString();
+    let rows = data.memories.filter((m) => new Date(m.created_at).toDateString() === todayStr);
+    let label = 'Today';
+    if (!rows.length && byDate.length) {
+      const latest = fmtDate(byDate[0].created_at);
+      rows = data.memories.filter((m) => fmtDate(m.created_at) === latest);
+      label = `Latest day in your record — ${latest}`;
+    }
+    html = `<h2 class="ctx-title">Today</h2>
+      <p class="ctx-sub">${label}. ${rows.length} ${rows.length === 1 ? 'entry' : 'entries'}.</p>
+      <div class="ctx-list">${rows.map(itemBtn).join('') || '<p class="ctx-sub">Nothing here yet — capture the thought before it goes.</p>'}</div>
+      <p style="margin-top:18px"><button class="btn solid" id="ctx-add-today">＋ Add to today</button></p>`;
+  } else if (view === 'review') {
+    const stale = data.memories.filter((m) => !m.tags.length || m.topicId === '__none__');
+    html = `<h2 class="ctx-title">Review</h2>
+      <p class="ctx-sub">Entries the agents haven't tagged or filed yet. One click tags them from their folder — nothing of yours is rewritten.</p>
+      <div class="ctx-list">${stale.map((m) => `
+        <div class="ctx-item" style="cursor:default">
+          ${itemBtn(m).replace('<button class="ctx-item"', '<button class="ctx-item" style="border:none;padding:0"')}
+          <button class="btn small" data-autotag="${m.id}" style="margin-top:8px;align-self:flex-start">Auto-tag · #${escapeHtml(m.topic.name.toLowerCase().replace(/\s+/g, '-'))}</button>
+        </div>`).join('') || '<p class="ctx-sub">Inbox zero — everything is tagged and filed.</p>'}</div>`;
+  } else if (view === 'tables') {
+    html = `<h2 class="ctx-title">Tables</h2>
+      <p class="ctx-sub">The same record, six ways of seeing it. Pick a form — every point morphs into place.</p>
+      <div id="table-builder"></div>`;
+  }
+
+  els.contextBody.innerHTML = html;
+  els.contextPanel.hidden = false;
+  setActiveNav(view);
+
+  if (view === 'tables' && typeof buildTableBuilder === 'function') buildTableBuilder();
+  const addToday = $('ctx-add-today');
+  if (addToday) addToday.addEventListener('click', () => openAdd());
+}
+
+els.contextBody.addEventListener('click', (e) => {
+  const item = e.target.closest('[data-mem-id]');
+  if (item) { openMemoryById(item.dataset.memId); cloud.focusMemory(item.dataset.memId); return; }
+  const tagBtn = e.target.closest('[data-autotag]');
+  if (tagBtn) {
+    const m = data.memories.find((x) => x.id === tagBtn.dataset.autotag);
+    if (m) {
+      const tag = m.topic.name.toLowerCase().replace(/\s+/g, '-');
+      if (!m.tags.includes(tag)) m.tags.push(tag);
+      if (data.live && !String(m.id).startsWith('local-') && !String(m.id).startsWith('d')) {
+        fetch(`${data.api}/memories/${m.id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ tags: m.tags }),
+        }).catch(() => {});
+      }
+      renderLegend();
+      openContext('review');
+    }
+  }
+});
+$('context-close').addEventListener('click', () => { closeContext(); setActiveNav('brain'); });
+
+document.querySelectorAll('#side-nav [data-view]').forEach((btn) => {
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const view = btn.dataset.view;
+    if (view === 'more') { els.moreMenu.hidden = !els.moreMenu.hidden; return; }
+    els.moreMenu.hidden = true;
+    els.sidebar.classList.remove('open');
+    if (view === 'brain') {
+      closeContext();
+      openPanel(null);
+      cloud.resetView();
+      setActiveNav('brain');
+    } else if (view === 'write' || view === 'add') {
+      openAdd();
+    } else {
+      openContext(view);
+    }
+  });
+});
+els.sideSearch.addEventListener('click', openPalette);
+els.btnMenu.addEventListener('click', () => els.sidebar.classList.toggle('open'));
+document.addEventListener('click', (e) => {
+  if (!els.moreMenu.hidden && !e.target.closest('.more-wrap')) els.moreMenu.hidden = true;
+});
+
+$('more-reset').addEventListener('click', () => { cloud.resetView(); els.moreMenu.hidden = true; });
+$('more-export').addEventListener('click', () => {
+  const blob = new Blob([JSON.stringify({ exported_at: new Date().toISOString(), live: data.live, topics: data.topics, memories: data.memories }, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'nebula-brain.json';
+  a.click();
+  URL.revokeObjectURL(a.href);
+  els.moreMenu.hidden = true;
+});
+$('more-demo').addEventListener('click', () => { location.search = '?demo=1'; });
+$('more-live').addEventListener('click', () => { location.href = location.pathname; });
+
+/* minimap: downscaled constellation overview in the sidebar */
+function drawMinimap() {
+  const cvs = els.minimap;
+  if (!cvs || !cloud.w) return;
+  const ctx = cvs.getContext('2d');
+  const W = cvs.width, H = cvs.height;
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, W, H);
+  const mix = cloud.layoutMix || 0;
+  const smooth = mix * mix * (3 - 2 * mix);
+  const step = Math.max(1, Math.ceil(cloud.ambient.length / 2600));
+  for (let i = 0; i < cloud.ambient.length; i += step) {
+    const p = cloud.ambient[i];
+    const nx = p.nx + (p.cnx - p.nx) * smooth;
+    const ny = p.ny + (p.cny - p.ny) * smooth;
+    ctx.globalAlpha = 0.75;
+    ctx.fillStyle = `hsl(${p.hue.toFixed(0)} ${p.sat.toFixed(0)}% ${p.lig.toFixed(0)}%)`;
+    ctx.fillRect(nx * W, ny * H, 2, 2);
+  }
+  for (const p of cloud.points) {
+    const d = cloud.displayNorm(p);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = `hsl(${p.memory.topic.hue} 88% 64%)`;
+    ctx.fillRect(d.x * W - 2, d.y * H - 2, 4, 4);
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(d.x * W - 1, d.y * H - 1, 2, 2);
+  }
+  ctx.globalAlpha = 1;
+}
+let minimapBucket = -1;
+function maybeDrawMinimap() {
+  const b = Math.round((cloud.layoutMix || 0) * 20);
+  if (b !== minimapBucket) { minimapBucket = b; drawMinimap(); }
+}
+
 /* ── resize ─────────────────────────────────────────────────── */
 let resizeTimer = null;
 addEventListener('resize', () => {
   clearTimeout(resizeTimer);
-  resizeTimer = setTimeout(() => { cloud.resize(); drawActivity(); }, 180);
+  resizeTimer = setTimeout(() => { cloud.resize(); drawActivity(); drawMinimap(); minimapBucket = -1; }, 180);
 });
 
 /* ── helpers ────────────────────────────────────────────────── */
