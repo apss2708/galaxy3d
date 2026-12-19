@@ -246,7 +246,7 @@ kbd {
 .panel-meta dt { font-size: 10px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--ink-faint); margin-bottom: 4px; }
 .panel-meta dd { font-size: 14px; font-weight: 600; }
 .panel-seal { font-size: 12px; color: var(--ink-faint); line-height: 1.6; margin-bottom: 24px; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
-.panel .btn.solid { width: 100%; justify-content: center; padding: 12px; }
+#panel .btn.solid { width: 100%; justify-content: center; padding: 12px; }
 
 /* ── Ask ─────────────────────────────────────────────────────── */
 .askwrap {
@@ -765,6 +765,63 @@ kbd {
   margin: 22px 0 8px;
 }
 .ctx-head:first-child { margin-top: 0; }
+
+/* entry panel lanes + talk pane */
+.panel-section-title {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  margin: 18px 0 8px;
+}
+.panel-actions { display: flex; gap: 10px; margin-top: 4px; }
+.panel-actions .btn { flex: 1; width: auto; justify-content: center; }
+.panel-history { display: flex; flex-direction: column; gap: 6px; margin-bottom: 6px; }
+.version-row {
+  font-size: 12.5px;
+  color: var(--ink-dim);
+  border: 1px solid #222;
+  padding: 7px 11px;
+  line-height: 1.5;
+}
+.version-row .v-meta { color: var(--ink-faint); font-size: 11px; display: block; }
+
+.talk-msgs { display: flex; flex-direction: column; gap: 14px; margin-bottom: 16px; }
+.msg { max-width: 92%; font-size: 14px; line-height: 1.55; }
+.msg.user {
+  align-self: flex-end;
+  background: #fff;
+  color: #000;
+  padding: 10px 14px;
+  border-radius: 14px 14px 4px 14px;
+  font-weight: 500;
+  white-space: pre-wrap;
+}
+.msg.ai { align-self: flex-start; color: var(--ink); white-space: pre-wrap; }
+.msg .chip {
+  display: inline-block;
+  border: 1px solid #444;
+  color: var(--ink-dim);
+  font-size: 11.5px;
+  padding: 4px 10px;
+  margin-bottom: 8px;
+}
+.talk-cites { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.talk-form { display: flex; gap: 8px; }
+.talk-form input {
+  flex: 1;
+  min-width: 0;
+  background: #0a0a0a;
+  border: 1px solid #333;
+  color: #fff;
+  font-family: var(--font);
+  font-size: 14px;
+  padding: 10px 13px;
+  outline: none;
+}
+.talk-form input:focus { border-color: #777; }
+#talk-close { position: absolute; top: 74px; right: 14px; }
 
 /* table builder + palette */
 .form-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }

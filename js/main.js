@@ -38,6 +38,11 @@ const els = {
   monthsTotal: $('months-total'),
   monthsLedger: $('months-ledger'),
   activity: $('activity'),
+  talkPanel: $('talk-panel'),
+  talkMsgs: $('talk-msgs'),
+  talkInput: $('talk-input'),
+  btnTalk: $('btn-talk'),
+  talkClearLight: $('talk-clear-light'),
   sidebar: $('sidebar'),
   sideSearch: $('side-search'),
   contextPanel: $('context-panel'),
@@ -125,6 +130,7 @@ function openPanel(point) {
   cloud.select(point);
   if (!point) { els.panel.hidden = true; return; }
   els.contextPanel.hidden = true;
+  els.talkPanel.hidden = true;
   const m = point.memory;
   const dot = $('panel-dot');
   dot.style.background = `hsl(${m.topic.hue} 88% 64%)`;
@@ -135,7 +141,19 @@ function openPanel(point) {
   $('panel-content').textContent = m.content;
   $('panel-date').textContent = fmtDate(m.created_at);
   $('panel-source').textContent = m.source;
-  $('panel-tags').innerHTML = (m.tags || []).map((t) => `<span>#${escapeHtml(t)}</span>`).join('');
+  $('panel-tags').innerHTML = (m.tags && m.tags.length)
+    ? m.tags.map((t) => `<span>#${escapeHtml(t)}</span>`).join('')
+    : '<span style="color:var(--ink-faint);font-size:12.5px">none yet — agents will add tags in Review</span>';
+  const histWrap = $('panel-history-wrap');
+  const histEl = $('panel-history');
+  if (m.versions && m.versions.length) {
+    histWrap.hidden = false;
+    histEl.innerHTML = m.versions.map((v) => `
+      <div class="version-row"><span class="v-meta">v${v.v ?? '?'} · ${escapeHtml(v.by || '—')} · ${fmtDate(v.at || m.created_at)}</span>${escapeHtml(truncate(v.content || '', 180))}</div>`).join('');
+  } else {
+    histWrap.hidden = true;
+    histEl.innerHTML = '';
+  }
   $('panel-seal').textContent = m.seal
     ? `sealed · sha256 ${m.seal.slice(0, 16)}…\nyour exact words, kept as written`
     : 'not sealed yet';
@@ -151,6 +169,33 @@ function openMemoryById(id) {
 }
 
 $('panel-close').addEventListener('click', () => openPanel(null));
+$('panel-proof').addEventListener('click', async () => {
+  if (!selectedPoint) return;
+  const m = selectedPoint.memory;
+  let sha = m.seal || null;
+  try {
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(m.content));
+    sha = [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  } catch { /* keep stored seal */ }
+  const proof = {
+    proof: 'nebulaatlas sealed entry',
+    content: m.content,
+    topic: m.topic.name,
+    source: m.source,
+    created_at: m.created_at,
+    tags: m.tags,
+    seal: m.seal,
+    sha256: sha,
+    versions: m.versions || null,
+    exported_at: new Date().toISOString(),
+  };
+  const blob = new Blob([JSON.stringify(proof, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `nebula-proof-${String(m.id).slice(0, 8)}.json`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+});
 $('panel-centre').addEventListener('click', () => {
   if (selectedPoint) cloud.focusMemory(selectedPoint.memory.id);
 });
@@ -355,18 +400,11 @@ $('ask-form').addEventListener('submit', async (e) => {
   runAsk(q);
 });
 
-async function runAsk(query) {
-  els.answer.hidden = false;
-  els.answerText.textContent = 'Searching your record…';
-  els.answerCites.innerHTML = '';
-  setStatus('ASKING YOUR RECORD…');
-
-  let result = data.live ? await askLive(data.api, query) : null;
+/* Shared ask pipeline: live backend when it cites, local search otherwise. */
+async function askRecord(query) {
+  const result = data.live ? await askLive(data.api, query) : null;
   const local = askLocal(data.memories, query);
   const liveCites = (result && result.citations) || [];
-
-  // Prefer the live backend when it actually cites entries; if it comes
-  // back empty-handed, fall back to searching the loaded record locally.
   if (liveCites.length) {
     const citationMemories = liveCites
       .map((c) => {
@@ -374,18 +412,21 @@ async function runAsk(query) {
         return data.memories.find((m) => m.id === id) || (c && c.content ? { ...c, topic: data.topics.find((t) => t.id === c.topic_id) || data.topics[0], topicId: c.topic_id } : null);
       })
       .filter(Boolean);
-    els.answerText.textContent = result.answer || '';
-    renderCites(citationMemories);
-  } else if (local.citations.length) {
-    els.answerText.textContent = local.answer;
-    renderCites(local.citations);
-  } else if (result && result.answer) {
-    els.answerText.textContent = result.answer;
-    els.answerCites.innerHTML = '';
-  } else {
-    els.answerText.textContent = local.answer;
-    els.answerCites.innerHTML = '';
+    return { text: result.answer || '', citations: citationMemories };
   }
+  if (local.citations.length) return { text: local.answer, citations: local.citations };
+  if (result && result.answer) return { text: result.answer, citations: [] };
+  return { text: local.answer, citations: [] };
+}
+
+async function runAsk(query) {
+  els.answer.hidden = false;
+  els.answerText.textContent = 'Searching your record…';
+  els.answerCites.innerHTML = '';
+  setStatus('ASKING YOUR RECORD…');
+  const { text, citations } = await askRecord(query);
+  els.answerText.textContent = text;
+  renderCites(citations);
   setStatus(data.live ? 'SECOND-BRAIN LINKED' : 'NO AI RUNNING NOW');
 }
 
@@ -618,6 +659,8 @@ addEventListener('keydown', (e) => {
     els.palette.hidden ? openPalette() : closePalette();
   } else if (e.key === 'Escape') {
     closePalette(); closeAdd(); openPanel(null); els.answer.hidden = true;
+    els.talkPanel.hidden = true;
+    cloud.setHotIds(null); els.talkClearLight.hidden = true;
   } else if (e.key === '/' && !typing) {
     e.preventDefault(); openPalette();
   } else if (e.key === '0' && !typing) {
@@ -645,6 +688,7 @@ function closeContext() {
 
 function openContext(view) {
   els.panel.hidden = true;
+  els.talkPanel.hidden = true;
   const byDate = [...data.memories].sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
   const itemBtn = (m) => `
     <button class="ctx-item" data-mem-id="${m.id}">
@@ -853,6 +897,149 @@ const paletteSelect = $('palette-select');
 if (paletteSelect) {
   paletteSelect.addEventListener('change', () => cloud.setPalette(paletteSelect.value));
 }
+
+/* ── talk-to-it pane ────────────────────────────────────────── */
+function talkBubble(text, who) {
+  const d = document.createElement('div');
+  d.className = 'msg ' + (who || 'ai');
+  d.textContent = text;
+  els.talkMsgs.appendChild(d);
+  els.talkPanel.scrollTop = els.talkPanel.scrollHeight;
+  return d;
+}
+
+function talkAi(text, chipText, citations) {
+  const wrap = document.createElement('div');
+  wrap.className = 'msg ai';
+  if (chipText) {
+    const chip = document.createElement('div');
+    chip.className = 'chip';
+    chip.textContent = chipText;
+    wrap.appendChild(chip);
+  }
+  const p = document.createElement('div');
+  p.textContent = text;
+  wrap.appendChild(p);
+  if (citations && citations.length) {
+    const box = document.createElement('div');
+    box.className = 'talk-cites';
+    citations.slice(0, 6).forEach((m, i) => {
+      const b = document.createElement('button');
+      b.className = 'cite-row';
+      b.dataset.memId = m.id;
+      b.innerHTML = `<span class="cite-n">[${i + 1}]</span><span class="cite-topic">${escapeHtml(m.topic?.name || '')}</span><span>${escapeHtml(truncate(m.content, 110))}</span>`;
+      box.appendChild(b);
+    });
+    wrap.appendChild(box);
+  }
+  els.talkMsgs.appendChild(wrap);
+  els.talkPanel.scrollTop = els.talkPanel.scrollHeight;
+}
+
+function openTalk() {
+  els.panel.hidden = true;
+  els.contextPanel.hidden = true;
+  els.talkPanel.hidden = false;
+  if (!els.talkMsgs.children.length) {
+    talkAi('Tell me what to show — “show my studies from December”, “table of projects by month”, or ask me anything about your record.', null);
+  }
+  requestAnimationFrame(() => els.talkInput.focus());
+}
+function closeTalk() { els.talkPanel.hidden = true; }
+
+els.btnTalk.addEventListener('click', () => { els.talkPanel.hidden ? openTalk() : closeTalk(); });
+$('talk-close').addEventListener('click', closeTalk);
+els.talkClearLight.addEventListener('click', () => {
+  cloud.setHotIds(null);
+  els.talkClearLight.hidden = true;
+});
+els.talkMsgs.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-mem-id]');
+  if (b) { openMemoryById(b.dataset.memId); cloud.focusMemory(b.dataset.memId); }
+});
+
+const MONTH_NAMES = { january: 0, february: 1, march: 2, april: 3, may: 4, june: 5, july: 6, august: 7, september: 8, october: 9, november: 10, december: 11 };
+
+function parsePeriod(q) {
+  const years = [...new Set(data.memories.map((m) => new Date(m.created_at).getFullYear()).filter((y) => !isNaN(y)))];
+  const maxY = years.length ? Math.max(...years) : new Date().getFullYear();
+  let m;
+  if (/last spring/.test(q)) return { range: [msToNorm(new Date(maxY, 2, 1).getTime()), msToNorm(new Date(maxY, 4, 31, 23, 59).getTime())], label: `last spring ${maxY}` };
+  for (const [name, mo] of Object.entries(MONTH_NAMES)) {
+    if (q.includes(name)) return { range: [msToNorm(new Date(maxY, mo, 1).getTime()), msToNorm(new Date(maxY, mo + 1, 0, 23, 59).getTime())], label: `${name[0].toUpperCase()}${name.slice(1)} ${maxY}` };
+  }
+  if ((m = q.match(/\b(19|20)\d{2}\b/))) {
+    const y = parseInt(m[0], 10);
+    return { range: [msToNorm(new Date(y, 0, 1).getTime()), msToNorm(new Date(y, 11, 31, 23, 59).getTime())], label: `${y}` };
+  }
+  if (/this year/.test(q)) return { range: [msToNorm(new Date(maxY, 0, 1).getTime()), msToNorm(new Date(maxY, 11, 31, 23, 59).getTime())], label: `${maxY}` };
+  return null;
+}
+
+async function sendTalk(raw) {
+  const q = raw.trim();
+  if (!q) return;
+  talkBubble(q, 'user');
+  setStatus('ASKING YOUR RECORD…');
+  const low = q.toLowerCase();
+  try {
+    if (/^(hi|hey|hello)\b/.test(low)) {
+      talkAi('Hello. Your brain is right there — ask me for anything in it, or tell me what to show.', null);
+    } else if (/\btable\b/.test(low)) {
+      const formMatch = FORM_MODES.find((f) => low.includes(f));
+      openContext('tables');
+      els.talkPanel.hidden = false;
+      if (formMatch) cloud.setForm(formMatch);
+      if (/by month|by time/.test(low)) cloud.setAxes('folder', 'time');
+      else if (/by folder/.test(low)) cloud.setAxes('time', 'folder');
+      talkAi(`Showing your record as a ${formMatch ? FORM_LABELS[formMatch].toLowerCase() : 'table'}${/by month/.test(low) ? ' — folders across, time down' : ''}. Same points, new shape; use the form buttons to morph between all six.`, 'Table builder open');
+    } else if (/^(show|light|find)\b|show me|everything about/.test(low)) {
+      const matched = askLocal(data.memories, q, 500).citations;
+      const per = parsePeriod(low);
+      if (per) applyPeriod(per.range[0], per.range[1]);
+      if (matched.length) {
+        cloud.setHotIds(new Set(matched.map((m) => m.id)));
+        els.talkClearLight.hidden = false;
+        const topics = [...new Set(matched.map((m) => m.topic.name))];
+        talkAi(
+          `Here it is. ${matched.length} ${matched.length === 1 ? 'entry' : 'entries'} lit${per ? ` from ${per.label}` : ''} — click any of them below, or click the point itself.`,
+          `Showing ${topics.join(', ')}${per ? ', ' + per.label : ''} in nebulaatlas`,
+          matched
+        );
+      } else {
+        talkAi('Nothing in your record matches that yet. Add a note with ＋ Entry and it will be here.', null);
+      }
+    } else if (/tag my record|bring my notes up to date|make my folders|bring in my notes|review/.test(low)) {
+      openContext('review');
+      els.talkPanel.hidden = false;
+      talkAi('Here is your review queue — entries that are untagged or unfiled. Auto-tag adds folder-derived tags beside your words; nothing of yours is rewritten.', 'Review open');
+    } else if (/^(reset|clear)\b/.test(low)) {
+      cloud.setHotIds(null);
+      els.talkClearLight.hidden = true;
+      cloud.setTopicFilter(null);
+      renderLegend();
+      applyPeriod(0, 1);
+      cloud.resetView();
+      talkAi('Cleared. Back to the whole brain.', null);
+    } else {
+      const { text, citations } = await askRecord(q);
+      talkAi(text, citations.length ? `Answered from ${citations.length} ${citations.length === 1 ? 'entry' : 'entries'}` : null, citations);
+      if (citations.length) {
+        cloud.setHotIds(new Set(citations.map((c) => c.id)));
+        els.talkClearLight.hidden = false;
+      }
+    }
+  } finally {
+    setStatus(data.live ? 'SECOND-BRAIN LINKED' : 'NO AI RUNNING NOW');
+  }
+}
+
+$('talk-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const v = els.talkInput.value;
+  els.talkInput.value = '';
+  sendTalk(v);
+});
 
 /* ── resize ─────────────────────────────────────────────────── */
 let resizeTimer = null;

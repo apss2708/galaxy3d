@@ -16,6 +16,7 @@ const VERT = `
   attribute float aDelay;    // morph stagger 0..0.45
   attribute float aGroup;    // topic group id (-1 = ambient)
   attribute float aTime;     // normalised date 0..1 (period window filter)
+  attribute float aHot;      // 1 = lit by Talk-to-it / ask matches
 
   uniform vec2  uCanvas;     // css px size
   uniform vec3  uCam;        // x offset, y offset, scale
@@ -25,6 +26,7 @@ const VERT = `
   uniform float uDimAlpha;   // alpha multiplier for non-highlighted
   uniform float uWinMin;     // period window start (normalised, pre-expanded)
   uniform float uWinMax;     // period window end (normalised, pre-expanded)
+  uniform float uHotDim;     // 1 = dim non-hot points
   uniform float uPointScale; // dpr * cam.scale
   uniform float uTime;
   uniform float uTwinkle;
@@ -56,11 +58,14 @@ const VERT = `
     float win = smoothstep(uWinMin, uWinMin + 0.03, aTime) * (1.0 - smoothstep(uWinMax - 0.03, uWinMax, aTime));
     float timeMul = (aGroup < -0.5) ? mix(0.28, 1.0, win) : mix(0.05, 1.0, win);
 
+    // talk-to-it lighting: non-matching points recede
+    float hotF = (uHotDim > 0.5 && aHot < 0.5) ? 0.07 : 1.0;
+
     // whisper-quiet twinkle (the reference is nearly static)
     float tw = 1.0 - uTwinkle * 0.5 + uTwinkle * 0.5 * sin(uTime * 1.4 + aDelay * 90.0);
 
     vColor = aColor;
-    vAlpha = alpha * rev * lit * tw * timeMul;
+    vAlpha = alpha * rev * lit * tw * timeMul * hotF;
   }
 `;
 
@@ -143,6 +148,7 @@ export class PointsRenderer {
     this.highlight = -1;
     this.winMin = -0.02;
     this.winMax = 1.02;
+    this.hotDim = 0;
     this.dimAlpha = 0.1;
     this.twinkle = 0.1;
     this.w = 0;
@@ -169,7 +175,7 @@ export class PointsRenderer {
     this.prog = prog;
     this.lineProg = lineProg;
     this.u = {};
-    for (const n of ['uCanvas', 'uCam', 'uMorph', 'uReveal', 'uHighlight', 'uDimAlpha', 'uWinMin', 'uWinMax', 'uPointScale', 'uTime', 'uTwinkle']) {
+    for (const n of ['uCanvas', 'uCam', 'uMorph', 'uReveal', 'uHighlight', 'uDimAlpha', 'uWinMin', 'uWinMax', 'uHotDim', 'uPointScale', 'uTime', 'uTwinkle']) {
       this.u[n] = gl.getUniformLocation(prog, n);
     }
     this.lu = {
@@ -178,7 +184,7 @@ export class PointsRenderer {
       uColor: gl.getUniformLocation(lineProg, 'uColor'),
     };
     this.loc = {};
-    for (const n of ['aPos', 'aPosTo', 'aColor', 'aSize', 'aAlpha', 'aAlphaTo', 'aBirth', 'aDelay', 'aGroup', 'aTime']) {
+    for (const n of ['aPos', 'aPosTo', 'aColor', 'aSize', 'aAlpha', 'aAlphaTo', 'aBirth', 'aDelay', 'aGroup', 'aTime', 'aHot']) {
       this.loc[n] = gl.getAttribLocation(prog, n);
     }
     this.lineLoc = gl.getAttribLocation(lineProg, 'aPos');
@@ -207,6 +213,8 @@ export class PointsRenderer {
     this.winMax = Math.max(min, max) + 0.02;
   }
 
+  setHotDim(on) { this.hotDim = on ? 1 : 0; }
+
   _pack(list, to) {
     // list items: {x,y,hue,sat,lig,size,alpha(group alpha),birth,delay,group}
     // or {x,y,r,g,b,...}. Returns packed arrays object.
@@ -219,6 +227,7 @@ export class PointsRenderer {
     const delay = new Float32Array(n);
     const grp = new Float32Array(n);
     const tim = new Float32Array(n);
+    const hot = new Float32Array(n);
 
     for (let i = 0; i < n; i++) {
       const p = list[i];
@@ -238,8 +247,9 @@ export class PointsRenderer {
       delay[i] = p.delay;
       grp[i] = p.group;
       tim[i] = p.time !== undefined ? p.time : 0.5;
+      hot[i] = p.hot ? 1 : 0;
     }
-    return { pos, col, size, alp, birth, delay, grp, tim, n };
+    return { pos, col, size, alp, birth, delay, grp, tim, hot, n };
   }
 
   _upload(packed) {
@@ -262,6 +272,7 @@ export class PointsRenderer {
       aDelay: mk(packed.delay, 1),
       aGroup: mk(packed.grp, 1),
       aTime: mk(packed.tim, 1),
+      aHot: mk(packed.hot, 1),
     };
     this._cur = {
       pos: packed.pos.slice(),
@@ -298,6 +309,7 @@ export class PointsRenderer {
     up('aDelay', to.delay);
     up('aGroup', to.grp);
     up('aTime', to.tim);
+    up('aHot', to.hot);
     this._cur.pos = to.pos.slice();
     this._cur.alp = to.alp.slice();
     this._cur.packed = to;
@@ -348,6 +360,7 @@ export class PointsRenderer {
     up('aDelay', packed.delay);
     up('aGroup', packed.grp);
     up('aTime', packed.tim);
+    up('aHot', packed.hot);
     this._cur.pos = packed.pos.slice();
     this._cur.alp = packed.alp.slice();
     this._cur.packed = packed;
@@ -419,6 +432,7 @@ export class PointsRenderer {
     gl.uniform1f(this.u.uDimAlpha, this.dimAlpha);
     gl.uniform1f(this.u.uWinMin, this.winMin);
     gl.uniform1f(this.u.uWinMax, this.winMax);
+    gl.uniform1f(this.u.uHotDim, this.hotDim);
     gl.uniform1f(this.u.uPointScale, dpr * view.s);
     gl.uniform1f(this.u.uTime, now * 0.001);
     gl.uniform1f(this.u.uTwinkle, this.twinkle);
@@ -429,7 +443,7 @@ export class PointsRenderer {
       gl.vertexAttribPointer(this.loc[name], itemSize, gl.FLOAT, false, 0, 0);
     };
     bind('aPos', 2); bind('aPosTo', 2); bind('aColor', 3); bind('aSize', 1);
-    bind('aAlpha', 1); bind('aAlphaTo', 1); bind('aBirth', 1); bind('aDelay', 1); bind('aGroup', 1); bind('aTime', 1);
+    bind('aAlpha', 1); bind('aAlphaTo', 1); bind('aBirth', 1); bind('aDelay', 1); bind('aGroup', 1); bind('aTime', 1); bind('aHot', 1);
 
     gl.drawArrays(gl.POINTS, 0, this.count);
 

@@ -27,6 +27,14 @@ pan, scroll to zoom, hover for a preview, click to open the entry.
   the scrubber to any date, drag across the activity bars to select a
   period, or click a year/month in the MONTHS ledger. The period applies
   everywhere at once (entries outside it ghost out; ambient dims).
+- **Talk to it** — the ✦ Talk button (top-right) opens the "Your AI"
+  pane from the Tutorial demo: tell it what to show ("show my studies
+  from December" lights those entries and sets the period; "table of
+  projects by month" opens the builder) or ask anything — answers come
+  with clickable citations and the matched points light up in the brain.
+- **Entry panel lanes** — clicking a point separates *Your words*, agent
+  additions (tags, labeled as such), and version History, with seal
+  fingerprint and an **Export proof** JSON download.
 - **Tables view** — sidebar → Tables opens the six forms from the reels
   (Grid, Stream, Chord, Polar, Nodes, Lines). Pick a form and every point
   morphs into place; Axes (Folder/Time), Scale-by-count, and Links

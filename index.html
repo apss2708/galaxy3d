@@ -58,6 +58,7 @@
     <button id="btn-menu" class="btn small" aria-label="Toggle navigation">☰</button>
     <a class="logo" href="#" id="logo-home" aria-label="nebulaatlas home"><strong>nebula</strong>atlas</a>
     <nav class="topnav-actions" aria-label="App actions">
+      <button id="btn-talk" class="btn">✦ Talk</button>
       <button id="btn-add" class="btn">＋ Entry</button>
       <button id="btn-search" class="btn">
         <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
@@ -96,20 +97,42 @@
     <button id="panel-close" class="icon-btn" aria-label="Close">✕</button>
     <div class="panel-dot" id="panel-dot"></div>
     <div class="panel-topic" id="panel-topic">—</div>
+    <div class="panel-section-title">Your words</div>
     <p class="panel-content" id="panel-content">—</p>
+    <div class="panel-section-title">Added by agents</div>
     <div class="panel-tags" id="panel-tags"></div>
+    <div id="panel-history-wrap" hidden>
+      <div class="panel-section-title">History</div>
+      <div id="panel-history" class="panel-history"></div>
+    </div>
     <dl class="panel-meta">
       <div><dt>Date</dt><dd id="panel-date">—</dd></div>
       <div><dt>Source</dt><dd id="panel-source">—</dd></div>
     </dl>
     <p class="panel-seal" id="panel-seal"></p>
-    <button id="panel-centre" class="btn solid">Centre point</button>
+    <div class="panel-actions">
+      <button id="panel-centre" class="btn solid">Centre point</button>
+      <button id="panel-proof" class="btn">Export proof</button>
+    </div>
   </aside>
 
   <!-- ── Context column (Notes / Living files / Tables / Review…) ── -->
   <aside id="context-panel" class="panel context-panel" hidden aria-live="polite">
     <button id="context-close" class="icon-btn" aria-label="Close panel">✕</button>
     <div id="context-body"></div>
+  </aside>
+
+  <!-- ── Talk-to-it pane ───────────────────────────────────────── -->
+  <aside id="talk-panel" class="panel context-panel" hidden aria-live="polite">
+    <button id="talk-close" class="icon-btn" aria-label="Close talk panel">✕</button>
+    <div class="ctx-title">Your AI</div>
+    <p class="ctx-sub">Tell it what to show or fix — it drives this window by name and lights the matching entries. Try “show my studies from December”, “table of projects by month”, or “when did I first raise transformers?”.</p>
+    <div id="talk-msgs" class="talk-msgs"></div>
+    <form id="talk-form" class="talk-form" autocomplete="off">
+      <input id="talk-input" type="text" placeholder="Tell it what to show…" aria-label="Talk to your AI" />
+      <button type="submit" class="btn solid">Send</button>
+    </form>
+    <button id="talk-clear-light" class="btn small" hidden style="margin-top:10px">Clear lighting</button>
   </aside>
 
   <!-- ── Ask ─────────────────────────────────────────────────── -->

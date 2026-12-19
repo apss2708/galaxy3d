@@ -545,23 +545,24 @@ export class BrainCloud {
         x: n.x * w, y: n.y * h,
         hue: c.hue, sat: c.sat, lig: c.lig,
         size: p.size, alpha: p.alpha,
-        birth: p.growth, delay: p.delay, group: p.group ?? -1, time: p.growth,
+        birth: p.growth, delay: p.delay, group: p.group ?? -1, time: p.growth, hot: 0,
       });
     }
     for (const p of this.points) {
       const n = pos(p, true);
       const c = this.palColor(p.memory.topic.hue, CONFIG.memorySat, CONFIG.memoryLig, p.timeNorm);
+      const hot = this.hotIds && this.hotIds.has(p.memory.id) ? 1 : 0;
       list.push({
         x: n.x * w, y: n.y * h,
         hue: c.hue, sat: c.sat, lig: c.lig,
         size: CONFIG.memorySize, alpha: 1,
-        birth: p.growth, delay: p.delay, group: p.group, time: p.timeNorm,
+        birth: p.growth, delay: p.delay, group: p.group, time: p.timeNorm, hot,
       });
       list.push({
         x: n.x * w, y: n.y * h,
         r: 1, g: 1, b: 1,
         size: CONFIG.memoryCoreSize, alpha: 1,
-        birth: p.growth, delay: p.delay, group: p.group, time: p.timeNorm,
+        birth: p.growth, delay: p.delay, group: p.group, time: p.timeNorm, hot,
       });
     }
     return list;
@@ -672,6 +673,13 @@ export class BrainCloud {
       this.renderer.setHighlight(topicId == null ? -1 : (this.groupByTopic.get(topicId) ?? -1));
       this.renderer.setDimAlpha(CONFIG.dimAlpha);
     }
+  }
+
+  /* Talk-to-it lighting: Set<memoryId> of entries to keep lit (null = off) */
+  setHotIds(set) {
+    this.hotIds = set && set.size ? set : null;
+    if (this.glOK) this.renderer.setHotDim(!!this.hotIds);
+    this.refreshPointBuffers();
   }
 
   /* ── period (time window) ─────────────────────────────────── */
@@ -975,7 +983,9 @@ export class BrainCloud {
       const wp = this.pointWorld(p);
       const hue = p.memory.topic.hue;
       const dimmed = this.topicFilter && p.memory.topicId !== this.topicFilter;
-      ctx.globalAlpha = !this.isInPeriod(p) ? 0.06 : dimmed ? 0.14 : 1;
+      let ga = !this.isInPeriod(p) ? 0.06 : dimmed ? 0.14 : 1;
+      if (this.hotIds && !this.hotIds.has(p.memory.id)) ga *= 0.07;
+      ctx.globalAlpha = ga;
       ctx.fillStyle = `hsl(${hue} ${CONFIG.memorySat}% ${CONFIG.memoryLig}%)`;
       ctx.fillRect(wp.x - CONFIG.memorySize / 2, wp.y - CONFIG.memorySize / 2, CONFIG.memorySize, CONFIG.memorySize);
       ctx.fillStyle = '#fff';

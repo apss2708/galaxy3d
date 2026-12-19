@@ -63,6 +63,7 @@ function normalise(topics, memories) {
     tags: Array.isArray(m.tags) ? m.tags : [],
     created_at: m.created_at || new Date().toISOString(),
     seal: (m.metadata && m.metadata.seal) || null,
+    versions: (m.metadata && Array.isArray(m.metadata.versions)) ? m.metadata.versions : null,
   }));
   return { topics: normTopics, memories: normMemories };
 }
@@ -136,7 +137,7 @@ export async function saveLive(api, memory) {
 }
 
 /** Tiny local search-ranked answer over demo/offline data. */
-export function askLocal(memories, query) {
+export function askLocal(memories, query, limit = 5) {
   const stop = new Set(['what', 'when', 'where', 'who', 'why', 'how', 'did', 'does', 'the', 'and', 'about', 'that', 'this', 'with', 'from', 'have', 'has', 'you', 'your', 'are', 'was', 'were', 'find', 'anything', 'record', 'tell', 'show']);
   const terms = query.toLowerCase().match(/[a-z0-9][a-z0-9\-]{1,}/g)?.filter((t) => !stop.has(t)) || [];
   if (!terms.length) return { answer: 'Ask me about a topic, project, or word from your entries — try “transformers” or “interview”.', citations: [] };
@@ -150,7 +151,7 @@ export function askLocal(memories, query) {
     })
     .filter((s) => s.score > 0)
     .sort((a, b) => b.score - a.score)
-    .slice(0, 5);
+    .slice(0, limit);
 
   if (!scored.length) {
     return { answer: `I couldn't find anything in your record about that yet. Add a note with ＋ Entry, and I'll remember it.`, citations: [] };
