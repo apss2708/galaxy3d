@@ -1,116 +1,82 @@
-# 🌌 Nebula Atlas — Interactive 3D Galaxy
+# 🌌 Nebula Atlas — a mindcorpus-style brain poster
 
-A WebGL galaxy explorer: a high-density spiral rendered with custom shaders,
-twinkling starfields, a domain-warped nebula backdrop, bloom glow, and
-glassmorphic floating HUD — zero build step, zero runtime dependencies.
+A pure-black editorial page whose hero is a living point cloud: ~20,000 tiny
+square specks distributed through a brain silhouette, coloured by region
+(red → orange → yellow → green → cyan → blue → purple → pink), growing
+outward from a single spine point on load, then holding perfectly still.
+No nebula, no glass, no chrome — just black, white grotesque type, hairline
+rules, and the cloud.
 
 ![screenshot](docs/screenshot.png)
 
-## ✨ Features
+## ✨ What it replicates
 
-- **Custom-shader spiral galaxy** — 70k GPU particles with *differential
-  rotation* (inner stars orbit faster), per-star twinkle, warm-core → violet-rim
-  colour ramp, and depth-based opacity fading.
-- **Nebula backdrop** — inverted sphere shaded with domain-warped 5-octave fbm
-  noise (slow drift, dithered to prevent banding).
-- **Twinkling starfield** — 4.2k ambient stars, each breathing on its own phase.
-- **Interactive nodes** — raycast hover highlight + floating label, click for a
-  glassmorphic info card, "Fly closer" eased camera transition.
-- **Smooth camera** — OrbitControls with inertia/damping, drag cancels in-flight
-  transitions so it always feels responsive.
-- **Bloom** — UnrealBloom post-processing for real glow (auto-disabled on weak
-  devices after an FPS watchdog trips).
-- **Responsive & adaptive** — mobile particle counts, capped pixel ratio,
-  `?quality=high|low` override, clean resize, touch-friendly hit targets.
+Measured directly from the reference site at `1440×900` (pixel analysis, not
+eyeballed):
+
+- `background: #000`, white ink, grotesque type (Inter stands in for their
+  custom face), tight letter-spacing, huge stacked headline bottom-left
+  overlapping the canvas
+- Top nav: bold+regular lowercase logo, text links, outlined **Join**
+  button, white search chip, white phase chip
+- Canvas is `pointer-events: none` — a poster, not a widget; the page
+  scrolls past a statement, three numbered columns, a six-item feature
+  grid, questions, and a closing line with one rainbow-gradient word
+- Points: sharp ~2px squares, saturated hues with per-point jitter and
+  outliers, denser core / sparser rim, extremely faint neighbour links
+- Motion: the cloud **grows outward from the spine over ~2.6s, then stops**
+  (reference frames are pixel-identical 20s apart)
+
+> Copy and labels are original placeholders in the same layout rhythm —
+> same structure, palette and motion, none of their brand text or assets.
 
 ## 🚀 Setup
 
-No build, no npm. Any static server works:
+Zero build, zero dependencies (not even Three.js anymore — one
+`<canvas>` 2D system). Any static server works:
 
 ```bash
 cd galaxy3d
-python3 -m http.server 8080
-# open http://localhost:8080
+python3 -m http.server 8123
+# open http://127.0.0.1:8123
 ```
 
-Or just open `index.html` directly — everything (Three.js included) is vendored
-locally in `vendor/`, so it works fully offline.
-
-> Three.js **r161** is vendored under `vendor/three/`. To upgrade: replace the
-> files in `build/` and `examples/jsm/` from the [three.js release](https://github.com/mrdoob/three.js/releases)
-> keeping the same folder structure.
+Works offline except the Google Fonts stylesheet (falls back to Helvetica
+fine).
 
 ## 🗂 Project structure
 
 ```
 galaxy3d/
-├── index.html            # shell + HUD markup + import map
-├── css/style.css         # glassmorphic HUD styling
+├── index.html          # nav, hero + headline, statement/steps/features/Q&A/closing
+├── css/style.css       # black editorial system: type scale, hairlines, chips
 ├── js/
-│   ├── config.js         # ⭐ ALL tunable parameters (start here)
-│   ├── main.js           # scene assembly, loop, raycasting, HUD wiring
-│   ├── galaxy.js         # spiral particle shader
-│   ├── starfield.js      # twinkling background stars
-│   ├── nebula.js         # fbm nebula backdrop
-│   ├── nodes.js          # interactive nodes (hover / click / glow)
-│   └── cameraRig.js      # eased fly-to transitions
-└── vendor/three/         # local Three.js r161 (no CDN)
+│   ├── config.js       # ⭐ all cloud parameters (points, silhouette, hues, growth)
+│   ├── brain.js        # silhouette sampling, hue field, growth animation, links
+│   └── main.js         # boot + resize handling
+└── docs/screenshot.png
 ```
 
-## 🎛 Customizing
+## 🎛 Customizing (`js/config.js`)
 
-Everything lives in **`js/config.js`**:
-
-| What you want to change | Where |
+| What | Where |
 |---|---|
-| Particle counts | `galaxy.count`, `starfield.count` (auto-scaled ×0.32 on mobile) |
-| Galaxy shape | `galaxy.radius`, `branches`, `spin`, `randomness`, `thickness` |
-| Colours | `galaxy.coreColor / midColor / rimColor`, `nebula.*` |
-| Rotation speed | `galaxy.speed` (or the **Spin** HUD button at runtime) |
-| Star sizes | `galaxy.coreSize`, `rimSize` |
-| Bloom glow | `bloom.strength / radius / threshold` |
-| Nebula look | `nebula.scale` (larger = smaller clouds), `nebula.speed` |
-| Camera feel | `camera.fov`, `damping`, `flyDuration`, `startPos` |
-| **Node data** | `nodes[]` — name, type, color, `orbit {radius, angle, y}` or explicit `position:[x,y,z]`, `desc`, `stats` |
-| Quality tiers | `detectQuality()` — mobile scale factors, pixel-ratio caps |
+| Point counts | `pointsDesktop` / `pointsMobile` (auto by viewport/pointer) |
+| Brain shape | `ellipses[]` — union of rotated ellipses (`cx, cy, rx, ry, rot`, canvas-normalised) |
+| Growth origin/speed | `spine` (normalised point below canvas), `growthDurationMs` |
+| Colour field | `hueStops` (polar-angle → hue, measured from reference), `hueJitter`, `outlierChance`, `saturation`, `lightness` |
+| Density falloff | `rimFalloff` |
+| Point size | `sizeMin` / `sizeMax` (CSS px, squares) |
+| Links | `linkDistance`, `linkChance`, `linkAlpha` |
+| Headline copy | `index.html` `.hero-title` |
 
-### Adding a node
+Behaviour notes:
 
-```js
-{
-  id: 'my-node',
-  name: 'My Node',
-  type: 'Whatever cluster',
-  color: '#5fe3c0',
-  orbit: { radius: 8, angle: 1.2, y: 0.4 },   // place on the disc
-  desc: 'Shown in the info card on click.',
-  stats: { Entries: '42', Links: '9' },
-}
-```
-
-## ⌨️ Interactions
-
-| Input | Action |
-|---|---|
-| Drag | Orbit (with inertia) |
-| Scroll / pinch | Zoom |
-| Right-drag / two-finger drag | Pan |
-| Hover node | Highlight + floating label |
-| Click node | Glass info card |
-| Click empty space | Dismiss card |
-| **Reset** | Return to the opening shot |
-| **Spin** | Pause/resume galaxy rotation |
-| **Cycle** | Cycle focus through all nodes |
-| **Hide** | Collapse the HUD |
-
-## 📱 Performance notes
-
-- Low tier (mobile / ≤4 cores / ≤4 GB RAM): 32% particles, 45% stars, pixel
-  ratio ≤ 1.5, bloom off.
-- An FPS watchdog samples the first 3 seconds; below 26 fps it drops render
-  resolution and disables bloom before touching particle counts.
-- Force a tier: `?quality=high` or `?quality=low` in the URL.
+- `prefers-reduced-motion: reduce` (or `?quality=instant`) renders the
+  finished cloud immediately; `?quality=low` forces the mobile point count.
+- Portrait screens auto-widen/flatten the silhouette so it stays brain-like.
+- Resize regenerates the cloud (debounced) and renders it complete.
 
 ## 📄 License
 
-MIT — placeholder node labels/data are yours to replace.
+MIT. Placeholder copy and labels are yours to replace.

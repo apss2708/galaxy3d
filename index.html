@@ -3,74 +3,147 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#05060f" />
-  <title>Nebula Atlas — Interactive 3D Galaxy</title>
+  <meta name="theme-color" content="#000000" />
+  <title>nebulaatlas · a second brain that grows itself</title>
   <link rel="icon" href="data:," />
 
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@300;400;500&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
 
   <link rel="stylesheet" href="css/style.css" />
-
-  <!-- Local Three.js: no CDN dependency at runtime -->
-  <script type="importmap">
-    {
-      "imports": {
-        "three": "./vendor/three/build/three.module.js",
-        "three/addons/": "./vendor/three/examples/jsm/"
-      }
-    }
-  </script>
 </head>
 <body>
 
-  <!-- WebGL canvas -->
-  <canvas id="scene"></canvas>
-
-  <!-- ── HUD ─────────────────────────────────────────────── -->
-  <div id="hud">
-
-    <header class="glass brand-card">
-      <div class="brand">NEBULA<span>ATLAS</span></div>
-      <p class="tagline">an interactive map of a synthetic mind</p>
-    </header>
-
-    <nav class="glass controls" aria-label="View controls">
-      <button id="btn-reset"  class="ctl" title="Reset camera">⌂ <span>Reset</span></button>
-      <button id="btn-spin"   class="ctl" title="Pause galaxy rotation">◐ <span>Spin</span></button>
-      <button id="btn-focus"  class="ctl" title="Cycle through nodes">◎ <span>Cycle</span></button>
-      <button id="btn-hud"    class="ctl ghost" title="Hide interface">✕ <span>Hide</span></button>
+  <!-- ── Fixed top nav ─────────────────────────────────────── -->
+  <header class="topnav">
+    <a class="logo" href="#top" aria-label="nebulaatlas home"><strong>nebula</strong>atlas</a>
+    <nav class="topnav-links" aria-label="Primary">
+      <a href="#features">Features</a>
+      <a href="#connect">Download</a>
+      <a href="#connect">Tutorial</a>
+      <a href="#questions">Questions</a>
+      <a class="join-btn" href="#join">Join</a>
+      <button class="icon-chip" aria-label="Search">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="#000" stroke-width="2.4" stroke-linecap="round">
+          <circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/>
+        </svg>
+      </button>
+      <span class="phase-chip" title="Phase one">B1</span>
     </nav>
+  </header>
 
-    <div id="hint" class="glass">drag to orbit · scroll to zoom · click a glowing node</div>
+  <!-- ── Hero: brain point-cloud + giant headline ─────────── -->
+  <section class="hero" id="top">
+    <canvas id="brain" aria-hidden="true"></canvas>
 
-    <!-- Node info card (glass) -->
-    <aside id="node-card" class="glass" hidden aria-live="polite">
-      <button id="card-close" aria-label="Close">✕</button>
-      <div class="card-dot" id="card-dot"></div>
-      <div class="card-type" id="card-type">—</div>
-      <h2 id="card-title">—</h2>
-      <p id="card-desc">—</p>
-      <dl id="card-stats"></dl>
-      <div class="card-actions">
-        <button id="card-fly" class="primary">Fly closer</button>
-      </div>
-    </aside>
+    <h1 class="hero-title">
+      <span>Second</span>
+      <span>Brain</span>
+      <span>Growing</span>
+    </h1>
 
-    <!-- Floating hover label -->
-    <div id="node-label" hidden></div>
+    <div class="scroll-cue" aria-hidden="true"></div>
+  </section>
 
-    <!-- Loading veil -->
-    <div id="loader">
-      <div class="loader-ring"></div>
-      <div class="loader-text">mapping the galaxy…</div>
+  <!-- ── Statement + three steps ─────────────────────────── -->
+  <section class="section" id="connect">
+    <p class="statement">
+      nebulaatlas is a little app that turns your own record — chats, notes and
+      files — into a living map, and keeps it organised for you.
+    </p>
+    <a class="text-link" href="#features">Every feature →</a>
+
+    <div class="steps">
+      <article class="step">
+        <span class="step-n">1</span>
+        <h3>Bring your record in</h3>
+        <p>Connect your AI chats, notes and the folders you choose. Nothing is uploaded anywhere you did not ask for.</p>
+        <a class="text-link" href="#join">Get it →</a>
+      </article>
+      <article class="step">
+        <span class="step-n">2</span>
+        <h3>Watch it assemble</h3>
+        <p>Your map builds itself on screen, outward from a single starting point, as each new entry arrives.</p>
+      </article>
+      <article class="step">
+        <span class="step-n">3</span>
+        <h3>Never tidy by hand</h3>
+        <p>Helpers tag, file and cross-link every entry for you. Correct them when you like — or never.</p>
+      </article>
     </div>
+  </section>
 
-    <!-- Show-HUD button (appears after Hide) -->
-    <button id="btn-show" class="glass" hidden title="Show interface">☰ HUD</button>
+  <!-- ── Features grid ─────────────────────────────────────── -->
+  <section class="section" id="features">
+    <p class="kicker">Phase 1 · The app, now in beta</p>
+    <h2 class="section-title">A notebook that organises itself.</h2>
 
-  </div>
+    <div class="feature-grid">
+      <article class="feature">
+        <h3>It keeps up as you work.</h3>
+        <p>Sessions from your coding assistants arrive live, and a browser helper keeps your web chats from the tools you already use.</p>
+      </article>
+      <article class="feature">
+        <h3>Every entry is dated and sealed.</h3>
+        <p>Edits are kept as new versions, never written over the original, and a public fingerprint proves when the words were yours.</p>
+      </article>
+      <article class="feature">
+        <h3>Your words stay yours.</h3>
+        <p>Machine-written lines are kept apart from yours, and nothing leaves your computer unless you choose to send it.</p>
+      </article>
+      <article class="feature">
+        <h3>Notes that keep themselves current.</h3>
+        <p>Living files refresh their own lines as your record grows, and each line names the entries it came from.</p>
+      </article>
+      <article class="feature">
+        <h3>Every assistant reads one record.</h3>
+        <p>Your assistants read the same map through shared tools, so you stop explaining yourself all over again.</p>
+      </article>
+      <article class="feature">
+        <h3>Any model, or none.</h3>
+        <p>Use a model you already pay for, one that runs on your own machine, or no model at all.</p>
+      </article>
+    </div>
+    <a class="text-link" href="#questions">Every feature, compared with a hand-filed notebook →</a>
+  </section>
+
+  <!-- ── Questions ─────────────────────────────────────────── -->
+  <section class="section" id="questions">
+    <p class="kicker">Questions</p>
+    <div class="qa-grid">
+      <article class="qa">
+        <h3>How is it different from a notebook?</h3>
+        <p>A notebook is organised by hand. This map is built and organised from your raw record by itself, and it can sit alongside a notebook.</p>
+      </article>
+      <article class="qa">
+        <h3>Where does my record live?</h3>
+        <p>In a folder on your own computer. Nothing leaves it unless you choose, and passages you send to an outside model follow that provider's terms.</p>
+      </article>
+      <article class="qa">
+        <h3>Which models does it work with?</h3>
+        <p>Any model you already have access to — or one that runs locally on your own machine.</p>
+      </article>
+      <article class="qa">
+        <h3>What is Phase 2?</h3>
+        <p>A separate research programme. People who join let a laboratory's agents question their record in custody, and are paid when an idea from it holds.</p>
+      </article>
+    </div>
+  </section>
+
+  <!-- ── Closing ───────────────────────────────────────────── -->
+  <section class="closing" id="join">
+    <p class="closing-line">The second<br />brain that<br /><span class="rainbow-word">grows</span> itself.</p>
+    <p class="closing-sub">Get the app for your computer — free while in beta.</p>
+    <a class="join-btn big" href="#top">Register for the beta →</a>
+  </section>
+
+  <footer class="footer">
+    <span class="footer-logo"><strong>nebula</strong>atlas</span>
+    <span class="footer-links">
+      <a href="#top">Privacy</a> · <a href="#top">Terms</a> · <a href="https://github.com/apss2708/galaxy3d">GitHub</a>
+    </span>
+  </footer>
 
   <script type="module" src="js/main.js"></script>
 </body>
