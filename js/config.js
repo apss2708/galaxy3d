@@ -24,6 +24,22 @@ export const CONFIG = {
     { cx: 0.65, cy: 0.84, rx: 0.30, ry: 0.26, rot: -0.18 },
   ],
   spine: { x: 0.50, y: 1.06 },
+
+  /* ── Spine figure (mindsight anatomy), in figure units where
+     u = normalized-x * 1.6 (reference aspect), v = normalized-y ── */
+  figure: {
+    brainC: [0.936, 0.185],      // brain mass centre (u,v)
+    brainR: [0.175, 0.145],      // brain ellipse radii
+    cord: [                     // Catmull-Rom control points (u,v)
+      [0.936, 0.24], [0.925, 0.42], [0.94, 0.60], [0.985, 0.78], [1.05, 0.97],
+    ],
+    branchOrigins: 11,           // cord t positions per side
+    poolSize: 24000,             // skeleton sample pool for placement
+    weights: { brain: 0.38, cord: 0.22, branch: 0.40 }, // of figure share
+    haloFraction: 0.10,          // ambient share kept as silhouette halo
+  },
+  figureCenterNorm: { x: 0.585, y: 0.42 }, // for hue field + label directions
+
   rimFalloff: 0.62,
   hueCenter: { x: 0.59, y: 0.50 },
 

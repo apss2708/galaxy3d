@@ -210,7 +210,12 @@ export class PointsRenderer {
       pos[i * 2] = p.x; pos[i * 2 + 1] = p.y;
       let rgb;
       if (p.r !== undefined) rgb = [p.r, p.g, p.b];
-      else rgb = hslToRgb(p.hue, p.sat, p.lig);
+      else {
+        // sat/lig arrive as percents (0..100) from config; hslToRgb wants 0..1
+        const s = p.sat > 1 ? p.sat / 100 : p.sat;
+        const l = p.lig > 1 ? p.lig / 100 : p.lig;
+        rgb = hslToRgb(p.hue, s, l);
+      }
       col[i * 3] = rgb[0]; col[i * 3 + 1] = rgb[1]; col[i * 3 + 2] = rgb[2];
       size[i] = p.size;
       alp[i] = p.alpha;
@@ -256,13 +261,57 @@ export class PointsRenderer {
     this._upload(this._pack(list));
   }
 
-  /** Animate every point to a new layout (GPU morph). Same count required. */
+  /** Set from/to point lists without animating (slider scrubbing). */
+  setMorphLists(fromList, toList) {
+    if (!this.ok) return;
+    const from = this._pack(fromList);
+    const to = this._pack(toList);
+    if (from.n !== to.n) { this.setPoints(toList); return; }
+    this._upload(from);
+    const gl = this.gl;
+    const up = (name, data) => {
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.bufs[name]);
+      gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+    };
+    up('aPosTo', to.pos);
+    up('aAlphaTo', to.alp);
+    up('aColor', to.col);
+    up('aSize', to.size);
+    up('aBirth', to.birth);
+    up('aDelay', to.delay);
+    up('aGroup', to.grp);
+    this._cur.pos = to.pos.slice();
+    this._cur.alp = to.alp.slice();
+    this._cur.packed = to;
+    this.morphT = 0;
+    this._manual = 0;
+    this._anim = null;
+  }
+
+  /** Scrub the morph by hand (slider). Value 0..1. */
+  setMorphManual(v) {
+    this._manual = clamp01(v);
+    this.morphT = this._manual;
+    this._anim = null;
+  }
+
+  /** Animate the morph value to a target (toggle button / `m` key). */
+  animateMorphTo(v, durationMs = 1500) {
+    this._manual = null;
+    this._anim = {
+      from: this.morphT,
+      to: clamp01(v),
+      start: performance.now(),
+      dur: Math.max(durationMs, 1),
+    };
+  }
+
+  /** Legacy: snap-animate to a whole new layout list. */
   morphTo(list, durationMs = 1500) {
     if (!this.ok || !this._cur) { this.setPoints(list); return; }
     const packed = this._pack(list);
     if (packed.n !== this.count) { this.setPoints(list); return; }
     const gl = this.gl;
-
     gl.bindBuffer(gl.ARRAY_BUFFER, this.bufs.aPos);
     gl.bufferData(gl.ARRAY_BUFFER, this._cur.pos, gl.STATIC_DRAW);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.bufs.aPosTo);
@@ -271,7 +320,6 @@ export class PointsRenderer {
     gl.bufferData(gl.ARRAY_BUFFER, this._cur.alp, gl.STATIC_DRAW);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.bufs.aAlphaTo);
     gl.bufferData(gl.ARRAY_BUFFER, packed.alp, gl.STATIC_DRAW);
-    // colour/size/birth/delay/group of the target layout
     const up = (name, data) => {
       gl.bindBuffer(gl.ARRAY_BUFFER, this.bufs[name]);
       gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
@@ -281,16 +329,16 @@ export class PointsRenderer {
     up('aBirth', packed.birth);
     up('aDelay', packed.delay);
     up('aGroup', packed.grp);
-
     this._cur.pos = packed.pos.slice();
     this._cur.alp = packed.alp.slice();
     this._cur.packed = packed;
-    this._morphStart = performance.now();
-    this._morphDur = Math.max(durationMs, 1);
+    this._manual = null;
+    this._anim = { from: 0, to: 1, start: performance.now(), dur: Math.max(durationMs, 1) };
     this.morphT = 0;
   }
 
-  get morphing() { return this.morphT < 1; }
+  get morphing() { return this._anim != null; }
+  get midMorph() { return this.morphT > 0.02 && this.morphT < 0.98; }
 
   /** Line buffers: two sets (ambient links, memory links). Positions = world px pairs. */
   setLines(which, coords, color, alpha) {
@@ -310,10 +358,14 @@ export class PointsRenderer {
     const gl = this.gl;
     const { w, h, dpr, view } = this;
 
-    if (this.morphT < 1) {
-      const t = clamp01((now - this._morphStart) / this._morphDur);
-      this.morphT = 1 - Math.pow(1 - t, 3);
-      if (t >= 1) this.morphT = 1;
+    if (this._manual != null) {
+      this.morphT = this._manual;
+    } else if (this._anim) {
+      const a = this._anim;
+      const t = clamp01((now - a.start) / a.dur);
+      const e = 1 - Math.pow(1 - t, 3);
+      this.morphT = a.from + (a.to - a.from) * e;
+      if (t >= 1) { this.morphT = a.to; this._anim = null; }
     }
 
     gl.viewport(0, 0, Math.round(w * dpr), Math.round(h * dpr));
@@ -335,7 +387,7 @@ export class PointsRenderer {
       gl.drawArrays(gl.LINES, 0, count);
       gl.disableVertexAttribArray(this.lineLoc);
     };
-    drawLines('ambBuf', this.morphing ? 0.25 : this.lineAlpha);
+    drawLines('ambBuf', this.midMorph ? 0.25 : this.lineAlpha);
     drawLines('memBuf', this.memLineAlpha);
 
     // points

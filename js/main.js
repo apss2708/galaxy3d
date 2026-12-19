@@ -25,6 +25,9 @@ const els = {
   addModal: $('add-modal'),
   addText: $('add-text'),
   addTopic: $('add-topic'),
+  layoutSlider: $('layout-slider'),
+  labels: $('labels'),
+  leaders: $('leaders'),
 };
 
 let data = { topics: [], memories: [], live: false, api: '' };
@@ -50,6 +53,7 @@ function applyData() {
   cloud.setData(data.memories);
   renderLegend();
   renderAddTopics();
+  buildLabelEls();
 }
 
 /* ── legend ─────────────────────────────────────────────────── */
@@ -285,12 +289,116 @@ $('add-submit').addEventListener('click', async () => {
 $('btn-reset').addEventListener('click', () => cloud.resetView());
 $('logo-home').addEventListener('click', (e) => { e.preventDefault(); cloud.resetView(); openPanel(null); });
 
-const btnLayout = $('btn-layout');
+const layoutSlider = els.layoutSlider;
 function toggleLayout() {
-  const layout = cloud.toggleLayout();
-  btnLayout.textContent = layout === 'clusters' ? 'Layout: Clusters' : 'Layout: Anatomy';
+  cloud.toggleLayout();
 }
-btnLayout.addEventListener('click', toggleLayout);
+layoutSlider.addEventListener('input', () => {
+  cloud.setLayoutMix(layoutSlider.value / 1000);
+});
+layoutSlider.addEventListener('pointerdown', () => { layoutSlider.dataset.dragging = '1'; });
+addEventListener('pointerup', () => { delete layoutSlider.dataset.dragging; });
+
+/* ── topic labels with leader lines (mindsight annotations) ─── */
+const labelEls = new Map(); // topicId -> {div, line, w, h}
+const SVGNS = 'http://www.w3.org/2000/svg';
+
+function buildLabelEls() {
+  els.labels.innerHTML = '';
+  els.leaders.innerHTML = '';
+  labelEls.clear();
+  const counts = new Map();
+  for (const m of data.memories) counts.set(m.topicId, (counts.get(m.topicId) || 0) + 1);
+
+  for (const t of data.topics) {
+    const n = counts.get(t.id) || 0;
+    if (!n) continue;
+    const div = document.createElement('button');
+    div.className = 'topic-label';
+    div.style.borderLeftColor = `hsl(${t.hue} 88% 64%)`;
+    div.innerHTML = `${escapeHtml(t.name)}<span class="tl-count">${n}</span>`;
+    div.addEventListener('click', () => {
+      cloud.setTopicFilter(cloud.topicFilter === t.id ? null : t.id);
+      renderLegend();
+    });
+    els.labels.appendChild(div);
+    const line = document.createElementNS(SVGNS, 'line');
+    els.leaders.appendChild(line);
+    labelEls.set(t.id, { div, line, w: 0, h: 0, measured: false });
+  }
+  // measure once after layout
+  requestAnimationFrame(() => {
+    for (const e of labelEls.values()) {
+      e.w = e.div.offsetWidth || 120;
+      e.h = e.div.offsetHeight || 26;
+      e.measured = true;
+    }
+  });
+}
+
+function updateLabels() {
+  const anchors = cloud.topicAnchors ? cloud.topicAnchors() : [];
+  if (!anchors.length || !cloud.w) return;
+  const W = innerWidth, H = innerHeight;
+  const minY = W < 860 ? 238 : 84; // mobile: clear the hint bar under the title
+  const fc = cloud.worldToScreen(CONFIG.figureCenterNorm.x * cloud.w, CONFIG.figureCenterNorm.y * cloud.h);
+
+  const items = [];
+  anchors.forEach((a, i) => {
+    const entry = labelEls.get(a.topicId);
+    if (!entry) return;
+    const sp = cloud.worldToScreen(a.wx, a.wy);
+    let dx = sp.x - fc.x, dy = sp.y - fc.y;
+    const len = Math.hypot(dx, dy);
+    if (len < 40) {
+      const ang = i * 2.399963;
+      dx = Math.cos(ang); dy = Math.sin(ang);
+    } else { dx /= len; dy /= len; }
+    const w = entry.measured ? entry.w : 120;
+    let x = sp.x + dx * 118 - (dx < 0 ? w : 0);
+    let y = sp.y + dy * 118 - 13;
+    x = Math.max(10, Math.min(x, W - w - 10));
+    y = Math.max(minY, Math.min(y, H - 130));
+    items.push({ a, entry, sp, x, y, w });
+  });
+
+  // vertical de-overlap (3 relaxation passes)
+  items.sort((p, q) => p.y - q.y);
+  for (let pass = 0; pass < 3; pass++) {
+    for (let i = 1; i < items.length; i++) {
+      const minY = items[i - 1].y + 28;
+      if (items[i].y < minY) items[i].y = minY;
+    }
+    for (let i = items.length - 2; i >= 0; i--) {
+      const maxY = items[i + 1].y - 28;
+      if (items[i].y > maxY) items[i].y = maxY;
+    }
+    for (const it of items) it.y = Math.max(minY, Math.min(it.y, H - 130));
+  }
+
+  for (const it of items) {
+    const h = it.entry.measured ? it.entry.h : 26;
+    it.entry.div.style.transform = `translate(${it.x.toFixed(1)}px, ${it.y.toFixed(1)}px)`;
+    it.entry.div.classList.toggle('active', cloud.topicFilter === it.a.topicId);
+    const lx = Math.max(it.x, Math.min(it.sp.x, it.x + it.w));
+    const ly = Math.max(it.y, Math.min(it.sp.y, it.y + h));
+    it.entry.line.setAttribute('x1', it.sp.x.toFixed(1));
+    it.entry.line.setAttribute('y1', it.sp.y.toFixed(1));
+    it.entry.line.setAttribute('x2', lx.toFixed(1));
+    it.entry.line.setAttribute('y2', ly.toFixed(1));
+    it.entry.line.style.opacity = cloud.topicFilter && cloud.topicFilter !== it.a.topicId ? '0.25' : '1';
+  }
+}
+
+function labelLoop() {
+  updateLabels();
+  if (!layoutSlider.dataset.dragging && document.activeElement !== layoutSlider) {
+    const v = Math.round((cloud.layoutMix || 0) * 1000);
+    if (Number(layoutSlider.value) !== v) layoutSlider.value = v;
+  }
+  requestAnimationFrame(labelLoop);
+}
+requestAnimationFrame(labelLoop);
 
 addEventListener('keydown', (e) => {
   const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '');
@@ -332,9 +440,11 @@ window.brainApp = {
   rendererInfo: () => ({
     glOK: cloud.glOK,
     points: cloud.renderer?.count ?? cloud.ambient.length,
-    morphT: cloud.renderer?.morphT ?? 1,
+    morphT: cloud.renderer?.morphT ?? cloud.layoutMix ?? 1,
     morphing: cloud.renderer?.morphing ?? false,
     layout: cloud.layout,
+    layoutMix: cloud.layoutMix,
+    figure: cloud.figureStats || null,
   }),
 };
 console.info(

@@ -13,10 +13,16 @@ pan, scroll to zoom, hover for a preview, click to open the entry.
   your entries sit in it as larger topic-coloured squares with white cores,
   clustered by folder and faintly linked. The cloud grows outward from a
   spine point on load, then holds still.
-- **Layout morph** — the *Layout: Anatomy ↔ Clusters* button (or `M`)
-  tweens all ~45,000 points between the anatomical spread and tight
-  per-folder clusters, entirely on the GPU (WebGL point engine, one draw
-  call, per-point staggered morphs in the vertex shader).
+- **Layout morph** — the *Anatomy ↔ Clusters* slider in the bottom-right
+  bar (or press `M`) tweens all ~45,000 points between the anatomical
+  spread and tight per-folder clusters, entirely on the GPU (WebGL point
+  engine, one draw call, per-point staggered morphs in the vertex shader).
+- **Spine figure** — the anatomy layout is mindsight's spine figure: a
+  point-cloud brain mass with an organic rim at top, a spinal cord
+  descending from it, and nerve branches fanning downward (generated from
+  a skeleton pool, aspect-compensated). Entries sit on the figure by
+  folder, with outside labels and leader lines per folder (click a label
+  to isolate that folder).
 - **Open any entry** — hover for a preview tooltip, click for the full
   panel: folder, date, source, tags, and its sha256 seal when present.
 - **Ask in plain words** — bottom bar answers from your record with
