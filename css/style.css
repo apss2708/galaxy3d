@@ -1,0 +1,313 @@
+/* ==========================================================================
+   Nebula Atlas — glassmorphic futuristic HUD
+   ========================================================================== */
+
+:root {
+  --bg: #05060f;
+  --ink: #e8ecff;
+  --ink-dim: #9aa3c7;
+  --accent: #7aa2ff;
+  --accent-2: #b78bff;
+  --glass-bg: rgba(12, 15, 38, 0.52);
+  --glass-border: rgba(255, 255, 255, 0.12);
+  --glass-blur: 18px;
+  --radius: 16px;
+  --font-display: "Space Grotesk", "Inter", system-ui, sans-serif;
+  --font-body: "Inter", system-ui, sans-serif;
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-body);
+  -webkit-font-smoothing: antialiased;
+  touch-action: none;
+}
+
+#scene {
+  position: fixed;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#hud {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 10;
+  transition: opacity 0.45s ease;
+}
+#hud.hidden { opacity: 0; }
+#hud.hidden * { pointer-events: none !important; }
+
+/* ── Glass primitive ─────────────────────────────────────── */
+.glass {
+  pointer-events: auto;
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius);
+  backdrop-filter: blur(var(--glass-blur)) saturate(150%);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(150%);
+  box-shadow: 0 8px 40px rgba(0, 0, 0, 0.35),
+              inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+
+/* ── Brand ───────────────────────────────────────────────── */
+.brand-card {
+  position: absolute;
+  top: 22px;
+  left: 22px;
+  padding: 16px 22px;
+}
+.brand {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 20px;
+  letter-spacing: 3.5px;
+}
+.brand span {
+  color: var(--accent);
+  font-weight: 400;
+  margin-left: 6px;
+}
+.tagline {
+  margin-top: 4px;
+  font-size: 11px;
+  font-weight: 300;
+  letter-spacing: 1.6px;
+  text-transform: uppercase;
+  color: var(--ink-dim);
+}
+
+/* ── Controls ────────────────────────────────────────────── */
+.controls {
+  position: absolute;
+  top: 22px;
+  right: 22px;
+  display: flex;
+  gap: 6px;
+  padding: 7px;
+}
+.ctl {
+  appearance: none;
+  border: 1px solid transparent;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.6px;
+  padding: 9px 13px;
+  border-radius: 10px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  transition: background 0.2s, border-color 0.2s, transform 0.15s;
+}
+.ctl:hover {
+  background: rgba(122, 162, 255, 0.18);
+  border-color: rgba(122, 162, 255, 0.45);
+}
+.ctl:active { transform: scale(0.96); }
+.ctl.ghost { opacity: 0.65; }
+.ctl.off { color: var(--ink-dim); }
+
+/* ── Hint ────────────────────────────────────────────────── */
+#hint {
+  position: absolute;
+  left: 50%;
+  bottom: 26px;
+  transform: translateX(-50%);
+  padding: 10px 20px;
+  font-size: 12.5px;
+  letter-spacing: 0.8px;
+  color: var(--ink-dim);
+  white-space: nowrap;
+  transition: opacity 0.6s;
+}
+#hint.faded { opacity: 0; }
+
+/* ── Node info card ──────────────────────────────────────── */
+#node-card {
+  position: absolute;
+  right: 22px;
+  bottom: 22px;
+  width: min(360px, calc(100vw - 44px));
+  padding: 24px 26px 22px;
+  pointer-events: auto;
+  animation: card-in 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes card-in {
+  from { opacity: 0; transform: translateY(18px) scale(0.97); }
+  to   { opacity: 1; transform: none; }
+}
+#card-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  background: none;
+  border: none;
+  color: var(--ink-dim);
+  font-size: 15px;
+  cursor: pointer;
+  padding: 6px;
+}
+#card-close:hover { color: var(--ink); }
+.card-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 14px 3px currentColor;
+  margin-bottom: 14px;
+}
+.card-type {
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 2.4px;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin-bottom: 6px;
+}
+#card-title {
+  font-family: var(--font-display);
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: -0.4px;
+  margin-bottom: 10px;
+}
+#card-desc {
+  font-size: 14px;
+  font-weight: 300;
+  line-height: 1.65;
+  color: var(--ink-dim);
+  margin-bottom: 16px;
+}
+#card-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 10px;
+  margin-bottom: 18px;
+}
+#card-stats div {
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 10px;
+  padding: 9px 12px;
+}
+#card-stats dt {
+  font-size: 9.5px;
+  letter-spacing: 1.6px;
+  text-transform: uppercase;
+  color: var(--ink-dim);
+  margin-bottom: 3px;
+}
+#card-stats dd {
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 600;
+}
+.card-actions { display: flex; gap: 10px; }
+.card-actions .primary {
+  flex: 1;
+  appearance: none;
+  border: 1px solid rgba(122, 162, 255, 0.5);
+  background: linear-gradient(135deg, rgba(122, 162, 255, 0.3), rgba(183, 139, 255, 0.25));
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  padding: 11px 18px;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: filter 0.2s, transform 0.15s;
+}
+.card-actions .primary:hover { filter: brightness(1.25); }
+.card-actions .primary:active { transform: scale(0.97); }
+
+/* ── Hover label ─────────────────────────────────────────── */
+#node-label {
+  position: absolute;
+  pointer-events: none;
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 1.2px;
+  color: var(--ink);
+  background: rgba(8, 10, 28, 0.7);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(8px);
+  padding: 6px 12px;
+  border-radius: 999px;
+  transform: translate(-50%, -160%);
+  white-space: nowrap;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.8);
+}
+
+/* ── Loader ──────────────────────────────────────────────── */
+#loader {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  background: radial-gradient(ellipse at 50% 45%, #0b1030 0%, var(--bg) 70%);
+  transition: opacity 0.7s ease;
+  pointer-events: auto;
+}
+#loader.done { opacity: 0; pointer-events: none; }
+.loader-ring {
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  border: 2px solid rgba(122, 162, 255, 0.18);
+  border-top-color: var(--accent);
+  animation: spin 0.9s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.loader-text {
+  font-family: var(--font-display);
+  font-size: 12px;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  color: var(--ink-dim);
+}
+
+/* ── Show-HUD button ─────────────────────────────────────── */
+#btn-show {
+  position: absolute;
+  top: 22px;
+  right: 22px;
+  padding: 10px 16px;
+  font-family: var(--font-display);
+  font-size: 12px;
+  letter-spacing: 1.5px;
+  color: var(--ink);
+  cursor: pointer;
+  pointer-events: auto;
+  animation: card-in 0.35s ease;
+}
+
+/* ── Responsive ──────────────────────────────────────────── */
+@media (max-width: 720px) {
+  .brand-card { top: 14px; left: 14px; padding: 11px 14px; }
+  .brand { font-size: 14px; letter-spacing: 2px; }
+  .tagline { display: none; }
+  .controls { top: 14px; right: 14px; padding: 5px; gap: 4px; }
+  .ctl { padding: 8px 10px; font-size: 12px; }
+  .ctl span { display: none; }
+  #hint { bottom: 16px; font-size: 11px; padding: 8px 14px; }
+  #node-card { right: 12px; left: 12px; bottom: 12px; width: auto; padding: 20px; }
+  #card-title { font-size: 22px; }
+}

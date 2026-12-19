@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#05060f" />
+  <title>Nebula Atlas — Interactive 3D Galaxy</title>
+  <link rel="icon" href="data:," />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@300;400;500&display=swap" rel="stylesheet" />
+
+  <link rel="stylesheet" href="css/style.css" />
+
+  <!-- Local Three.js: no CDN dependency at runtime -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three/build/three.module.js",
+        "three/addons/": "./vendor/three/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+
+  <!-- WebGL canvas -->
+  <canvas id="scene"></canvas>
+
+  <!-- ── HUD ─────────────────────────────────────────────── -->
+  <div id="hud">
+
+    <header class="glass brand-card">
+      <div class="brand">NEBULA<span>ATLAS</span></div>
+      <p class="tagline">an interactive map of a synthetic mind</p>
+    </header>
+
+    <nav class="glass controls" aria-label="View controls">
+      <button id="btn-reset"  class="ctl" title="Reset camera">⌂ <span>Reset</span></button>
+      <button id="btn-spin"   class="ctl" title="Pause galaxy rotation">◐ <span>Spin</span></button>
+      <button id="btn-focus"  class="ctl" title="Cycle through nodes">◎ <span>Cycle</span></button>
+      <button id="btn-hud"    class="ctl ghost" title="Hide interface">✕ <span>Hide</span></button>
+    </nav>
+
+    <div id="hint" class="glass">drag to orbit · scroll to zoom · click a glowing node</div>
+
+    <!-- Node info card (glass) -->
+    <aside id="node-card" class="glass" hidden aria-live="polite">
+      <button id="card-close" aria-label="Close">✕</button>
+      <div class="card-dot" id="card-dot"></div>
+      <div class="card-type" id="card-type">—</div>
+      <h2 id="card-title">—</h2>
+      <p id="card-desc">—</p>
+      <dl id="card-stats"></dl>
+      <div class="card-actions">
+        <button id="card-fly" class="primary">Fly closer</button>
+      </div>
+    </aside>
+
+    <!-- Floating hover label -->
+    <div id="node-label" hidden></div>
+
+    <!-- Loading veil -->
+    <div id="loader">
+      <div class="loader-ring"></div>
+      <div class="loader-text">mapping the galaxy…</div>
+    </div>
+
+    <!-- Show-HUD button (appears after Hide) -->
+    <button id="btn-show" class="glass" hidden title="Show interface">☰ HUD</button>
+
+  </div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
