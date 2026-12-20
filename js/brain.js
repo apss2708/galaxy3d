@@ -295,11 +295,12 @@ export class BrainCloud {
     return this.figurePool || this.buildFigurePool();
   }
 
-  /* ── form layout meta (group shares/sectors) ──────────────── */
+  /* ── form layout meta (group record shares + sectors) ─────── */
   computeFormMeta() {
     const G = Math.max(this.groupByTopic.size, 1);
+    // Shares are real entry counts — chart geometry and "Scale by count"
+    // follow the record, not the ambient star-field coverage.
     const counts = new Array(G).fill(0);
-    for (const p of this.ambient) { const g = p.group ?? -1; if (counts[g] !== undefined) counts[g]++; }
     for (const p of this.points) counts[p.group]++;
     const total = counts.reduce((a, b) => a + b, 0) || 1;
     let acc = 0;
@@ -316,9 +317,10 @@ export class BrainCloud {
   formPos(p, mode, isMem) {
     const meta = this._formMeta || this.computeFormMeta();
     const G = meta.groups.length;
-    const g = Math.max(0, Math.min(G - 1, isMem ? p.group : (p.group ?? 0)));
+    // ambient dots are re-dealt by record share in forms (density = value)
+    const g = Math.max(0, Math.min(G - 1, isMem ? p.group : (p.formGroup ?? p.group ?? 0)));
     const grp = meta.groups[g];
-    const t = isMem ? p.timeNorm : p.growth;
+    const t = isMem ? p.timeNorm : (p.formT ?? p.growth);
     const jx = p.jx ?? 0.5, jy = p.jy ?? 0.5, jr = p.jr ?? 0.5;
     const { x0: X0, x1: X1, y0: Y0, y1: Y1 } = this.formBounds;
     const CX = (X0 + X1) / 2, CY = (Y0 + Y1) / 2;
@@ -354,7 +356,7 @@ export class BrainCloud {
       case 'chord': {
         const Rpx = Math.min((X1 - X0) * this.w, (Y1 - Y0) * this.h) * 0.46;
         const rx = Rpx / Math.max(this.w, 1), ry = Rpx / Math.max(this.h, 1);
-        const ang = grp.start + jy * grp.span;
+        const ang = grp.start + (0.05 + jy * 0.90) * grp.span;
         const rr = 0.80 + 0.20 * jr;
         return { x: CX + Math.cos(ang) * rx * rr, y: CY + Math.sin(ang) * ry * rr };
       }
@@ -368,7 +370,11 @@ export class BrainCloud {
       case 'nodes': {
         const cx = G === 1 ? CX : lerp(X0 + 0.06, X1 - 0.06, g / (G - 1));
         const cy = CY;
-        const rPx = Math.max(16, Math.sqrt(grp.share) * Math.min(this.w, this.h || 1) * 0.30) * (this.countsMode ? 1 : 0.8);
+        // size by sqrt(share) (area = share), capped at the lane spacing so
+        // neighbouring node circles stay distinct instead of merging
+        const spacing = G > 1 ? ((X1 - X0 - 0.12) / (G - 1)) * this.w : Infinity;
+        const base = Math.sqrt(grp.share) * Math.min(this.w, this.h || 1) * 0.15;
+        const rPx = Math.min(spacing * 0.46, Math.max(14, base)) * (this.countsMode ? 1 : 0.8);
         const ang = jy * Math.PI * 2;
         const rr = Math.sqrt(jr) * rPx;
         return { x: cx + Math.cos(ang) * rr / Math.max(this.w, 1), y: cy + Math.sin(ang) * rr / Math.max(this.h, 1) };
@@ -492,6 +498,7 @@ export class BrainCloud {
 
     this.recomputeAmbientClusters();
     this.computeFormMeta();
+    this.assignFormGroups();
     this.refreshPointBuffers();
     this.buildAmbientLinkBuffer();
   }
@@ -543,20 +550,34 @@ export class BrainCloud {
     this.refreshPointBuffers();
   }
 
+  /** Chrome theme: canvas clear colour (data palette stays independent). */
+  setTheme(rgb) {
+    this.themeClear = rgb;
+    if (this.glOK) this.renderer.setClear(rgb[0], rgb[1], rgb[2]);
+  }
+
+  /** Living star field toggle: drift + twinkle on/off at runtime. */
+  setMotion(on) {
+    this.instant = !on;
+  }
+
   /* unified point list for the renderer in a given mode */
   buildPoints(mode, posFn) {
     const { w, h } = this;
     const list = [];
     const pos = (p, isMem) => (posFn ? posFn(p, isMem) : this.posForAny(p, mode, isMem));
 
+    const inForm = FORM_MODES.includes(mode);
     for (const p of this.ambient) {
       const n = pos(p, false);
       const c = this.palColor(p.hue, p.sat, p.lig, p.growth);
+      const dens = inForm && p.formGroup !== undefined ? this.formDensityAlpha(p) : 1;
       list.push({
         x: n.x * w, y: n.y * h,
         hue: c.hue, sat: c.sat, lig: c.lig,
-        size: p.size, alpha: p.alpha,
-        birth: p.growth, delay: p.delay, group: p.group ?? -1, time: p.growth, hot: 0,
+        size: p.size, alpha: Math.min(1, p.alpha * dens),
+        birth: p.growth, delay: p.delay, group: p.group ?? -1,
+        time: inForm ? (p.formT ?? p.growth) : p.growth, hot: 0,
       });
     }
     for (const p of this.points) {
@@ -596,6 +617,43 @@ export class BrainCloud {
     }
   }
 
+  /* ── dot-texture density (checklist D) ────────────────────────
+     In table forms the ambient speck field is re-dealt to groups by
+     record share, superlinearly (share^1.35): busier folders get
+     visibly more dots per cell/bar/arc even where the form already
+     scales their area, so density itself encodes value. Deterministic
+     low-discrepancy deal, so layouts are stable. */
+  assignFormGroups() {
+    const meta = this._formMeta || this.computeFormMeta();
+    const DOT_GAMMA = 1.35;
+    const weights = meta.groups.map((g) => Math.pow(Math.max(g.share, 0), DOT_GAMMA));
+    let sum = weights.reduce((a, b) => a + b, 0);
+    if (sum <= 0) { for (let i = 0; i < weights.length; i++) weights[i] = 1; sum = weights.length || 1; }
+    const cum = [];
+    let acc = 0;
+    for (const w of weights) { acc += w / sum; cum.push(acc); }
+    if (cum.length) cum[cum.length - 1] = 1;
+    const n = this.ambient.length;
+    this.ambient.forEach((p, i) => {
+      const u = (i * 0.61803398875 + 0.13) % 1;
+      let g = 0;
+      while (g < cum.length - 1 && u > cum[g]) g++;
+      p.formGroup = g;
+      // uniform low-discrepancy time for texture fills (all rows/bars used)
+      p.formT = (i * 0.7548776662 + 0.41) % 1;
+    });
+    this._formDensity = meta.groups.map((g) => g.share);
+    this._formDotShare = weights.map((w) => w / sum);
+    return n;
+  }
+
+  formDensityAlpha(p) {
+    if (!this._formDensity) return 1;
+    const share = this._formDensity[p.formGroup] ?? 0;
+    // brighter texture in busy groups, calmer in sparse ones
+    return 0.72 + Math.min(1, share * 2.2) * 0.55;
+  }
+
   /* ── mode switching ───────────────────────────────────────── */
   setForm(name) {
     if (name === 'brain') { this.enterMorphAnimated(); return; }
@@ -605,6 +663,7 @@ export class BrainCloud {
     this.modeFrom = this.modeTo;
     this.modeTo = name;
     this._transition = true;
+    this.assignFormGroups();
     const from = this.buildPoints(name, (p) => p.snap);
     const to = this.buildPoints(name);
     if (this.glOK) {
@@ -836,6 +895,7 @@ export class BrainCloud {
     this.sampleAmbient();
     this.recomputeAmbientClusters();
     this.computeFormMeta();
+    this.assignFormGroups();
     this.refreshPointBuffers();
     this.buildAmbientLinkBuffer();
   }
@@ -958,7 +1018,8 @@ export class BrainCloud {
     const ctx = this.ctx2d;
     const { w, h, dpr } = this;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = '#000';
+    const c = this.themeClear || [0, 0, 0];
+    ctx.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`;
     ctx.fillRect(0, 0, w, h);
     ctx.save();
     ctx.translate(w / 2 + this.cam.x, h / 2 + this.cam.y);

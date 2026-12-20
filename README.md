@@ -42,8 +42,11 @@ pan, scroll to zoom, hover for a preview, click to open the entry.
 - **Tables view** — sidebar → Tables opens the six forms from the reels
   (Grid, Stream, Chord, Polar, Nodes, Lines). Pick a form and every point
   morphs into place; Axes (Folder/Time), Scale-by-count, and Links
-  toggles reshape it. Brain in the sidebar returns to mindsight. The
-  legend footer switches data palettes (Rainbow/Mono/Ocean/Lava).
+  toggles reshape it. Chart geometry follows real entry counts and the
+  45k-point fill re-deals to groups by record share, so busier folders get
+  visibly denser cells, bands, arcs and circles. Brain in the sidebar
+  returns to mindsight. The legend footer switches data palettes
+  (Rainbow/Mono/Ocean/Lava).
 - **Review + tagging runs** — untagged/unfiled entries wait in Review.
   Auto-tag from folder, or run a tagging pass: sample → proposals →
   check what's wrong → apply, with coverage and accuracy reported.
@@ -67,6 +70,17 @@ pan, scroll to zoom, hover for a preview, click to open the entry.
   in the cloud immediately and saves to the backend when live.
 - **Camera** — drag pan, scroll/pinch zoom to cursor, `0` or *Reset view*
   to return. Click empty space or press Esc to dismiss.
+- **Themes, motion & view links** — the ⚙ button (or More → Settings)
+  opens Settings: three dark chrome themes (Noir, Graphite, Umber), the
+  data palette, and a living-star-field motion toggle — all remembered in
+  this browser; reduced-motion users start with motion off. The 🔔 bell
+  opens Review (badge = untagged count). Share (top-right or More) puts
+  the current palette, folder, period and table form into the address bar
+  so the link reopens the exact view.
+- **Contextual CTA** — bottom-right of the canvas: *Talk to your AI →*
+  when the inbox is clean, *Begin tagging · N* when N entries wait in
+  Review; it steps aside while a side panel is open. On phones the icon
+  buttons and CTA are hidden and Share/Settings live under More.
 
 ## 🔌 Data: live or demo
 
@@ -77,7 +91,8 @@ On load it tries your second-brain backend (`http://127.0.0.1:8000`, or
   `live · second-brain`. Entries you add here are POSTed back.
 - **Demo** — if the backend is unreachable, 15 placeholder entries across
   6 folders are shown instead (badge: `demo data`). Everything still works.
-  Append `?demo=1` to force demo data.
+  Append `?demo=1` to force demo data. A shared view link looks like
+  `?demo=1&palette=ocean&topic=<id>&from=0.6000&to=1.0000&form=grid`.
 
 ## 🚀 Setup
 

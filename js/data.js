@@ -37,20 +37,78 @@ export const DEMO = {
 
 const topicHue = (i) => CONFIG.topicHues[i % CONFIG.topicHues.length];
 
+/**
+ * Neighbour-distinct hue assignment (checklist B).
+ * Groups are laid out on a near-square grid (brain.js cluster ring), and the
+ * group order is each topic's first appearance in the record. Greedy colour
+ * the grid graph from the tuned topic palette so adjacent groups never share
+ * a similar hue.
+ */
+function assignTopicHues(topics, memories) {
+  const n = topics.length;
+  if (!n) return [];
+  const idx = new Map(topics.map((t, i) => [t.id, i]));
+  // layout order = first appearance in the record (matches groupByTopic)
+  const order = [];
+  const seen = new Set();
+  for (const m of memories) {
+    if (idx.has(m.topic_id) && !seen.has(m.topic_id)) { seen.add(m.topic_id); order.push(idx.get(m.topic_id)); }
+  }
+  for (let i = 0; i < n; i++) if (!seen.has(topics[i].id)) order.push(i);
+  const slot = new Array(n); // topic index -> layout position
+  order.forEach((ti, pos) => { slot[ti] = pos; });
+
+  const cols = Math.ceil(Math.sqrt(n));
+  const adj = Array.from({ length: n }, () => new Set());
+  const link = (a, b) => { adj[a].add(b); adj[b].add(a); };
+  for (let pos = 0; pos < n; pos++) {
+    const r = Math.floor(pos / cols), c = pos % cols;
+    if (c + 1 < cols && pos + 1 < n) link(pos, pos + 1);
+    if (pos + cols < n) link(pos, pos + cols);
+  }
+
+  const palette = CONFIG.topicHues;
+  const dist = (a, b) => { const d = Math.abs(a - b) % 360; return Math.min(d, 360 - d); };
+  const assigned = new Array(n).fill(null);
+  const used = new Set();
+  // most-constrained-first
+  const visit = [...Array(n).keys()].sort((a, b) => adj[b].size - adj[a].size);
+  for (const pos of visit) {
+    let best = null, bestScore = -1;
+    for (const h of palette) {
+      if (used.has(h)) continue;
+      let minD = 180;
+      for (const nb of adj[pos]) if (assigned[nb] !== null) minD = Math.min(minD, dist(h, assigned[nb]));
+      if (minD > bestScore) { bestScore = minD; best = h; }
+    }
+    if (best === null) best = (palette[0] + pos * 137.508) % 360; // palette exhausted
+    assigned[pos] = best;
+    used.add(best);
+  }
+
+  const hues = new Array(n);
+  for (let ti = 0; ti < n; ti++) hues[ti] = assigned[slot[ti]];
+  return hues;
+}
+
 function normalise(topics, memories) {
   const byId = new Map();
+  const raw = memories.map((m) => ({ id: m.id, topic_id: m.topic_id }));
+  const hues = assignTopicHues(topics, raw);
   const normTopics = topics.map((t, i) => {
+    const hue = hues[i] ?? topicHue(i);
     const topic = {
       id: t.id,
       name: t.name || 'General',
-      hue: topicHue(i),
-      color: t.color || `hsl(${topicHue(i)} 85% 64%)`,
+      hue,
+      color: t.color || `hsl(${hue} 85% 64%)`,
     };
     byId.set(t.id, topic);
     return topic;
   });
   if (!byId.has('__none__')) {
-    const fallback = { id: '__none__', name: 'Unfiled', hue: topicHue(normTopics.length), color: '#9aa3c7' };
+    const fallback = { id: '__none__', name: 'Unfiled', hue: 0, color: '#9aa3c7' };
+    fallback.hue = (hues[hues.length - 1] ?? 0) + 60;
     byId.set('__none__', fallback);
     normTopics.push(fallback);
   }

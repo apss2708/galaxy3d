@@ -42,6 +42,8 @@
           <button id="more-import" role="menuitem">Import files…</button>
           <button id="more-demo" role="menuitem">Demo data</button>
           <button id="more-live" role="menuitem">Live data</button>
+          <button id="more-share" role="menuitem">Share this view</button>
+          <button id="more-settings" role="menuitem">Settings</button>
           <a href="https://github.com/apss2708/galaxy3d" target="_blank" rel="noopener" role="menuitem">GitHub</a>
         </div>
       </div>
@@ -59,6 +61,16 @@
     <button id="btn-menu" class="btn small" aria-label="Toggle navigation">☰</button>
     <a class="logo" href="#" id="logo-home" aria-label="nebulaatlas home"><strong>nebula</strong>atlas</a>
     <nav class="topnav-actions" aria-label="App actions">
+      <button id="btn-activity" class="btn icon" aria-label="Review queue" title="Review queue">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M10.3 20a2 2 0 0 0 3.4 0"/></svg>
+        <span id="activity-badge" class="badge-dot" hidden></span>
+      </button>
+      <button id="btn-share" class="btn icon" aria-label="Share view" title="Copy a link to this exact view">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 8 5-5 5 5"/><path d="M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/></svg>
+      </button>
+      <button id="btn-settings" class="btn icon" aria-label="Settings" title="Settings">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.55-1 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34h.01a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87v.01a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.55 1z"/></svg>
+      </button>
       <button id="btn-talk" class="btn">✦ Talk</button>
       <button id="btn-add" class="btn">＋ Entry</button>
       <button id="btn-search" class="btn">
@@ -183,6 +195,42 @@
       </div>
     </div>
   </div>
+
+  <!-- ── Settings ────────────────────────────────────────────── -->
+  <div id="settings-modal" class="modal" hidden>
+    <div class="modal-card settings-card" role="dialog" aria-modal="true" aria-label="Settings">
+      <div class="modal-head">
+        <h2>Settings</h2>
+        <button id="settings-close" class="icon-btn" aria-label="Close settings">✕</button>
+      </div>
+      <div class="set-label">Chrome theme</div>
+      <div class="theme-grid" id="theme-grid" role="group" aria-label="Chrome theme">
+        <button class="theme-swatch" data-theme="noir" type="button" aria-pressed="true"><span class="swatch noir" aria-hidden="true"><i></i><i></i><i></i></span>Noir</button>
+        <button class="theme-swatch" data-theme="graphite" type="button" aria-pressed="false"><span class="swatch graphite" aria-hidden="true"><i></i><i></i><i></i></span>Graphite</button>
+        <button class="theme-swatch" data-theme="umber" type="button" aria-pressed="false"><span class="swatch umber" aria-hidden="true"><i></i><i></i><i></i></span>Umber</button>
+      </div>
+      <label class="set-row" for="settings-palette">
+        <span>Data palette</span>
+        <select id="settings-palette" aria-label="Data palette">
+          <option value="rainbow">Rainbow</option>
+          <option value="mono">Mono</option>
+          <option value="ocean">Ocean</option>
+          <option value="lava">Lava</option>
+        </select>
+      </label>
+      <label class="set-row" for="settings-motion">
+        <span>Living star field
+          <span class="set-note">Drift and twinkle on the points.</span>
+        </span>
+        <input type="checkbox" id="settings-motion" checked aria-label="Living star field" />
+      </label>
+      <p class="modal-foot">Chrome themes re-tint the stage, panels and hairlines — your point palette stays as chosen. Saved in this browser.</p>
+    </div>
+  </div>
+
+  <!-- ── Contextual CTA + toast ──────────────────────────────── -->
+  <button id="cta" class="cta" type="button" hidden><span id="cta-label">Begin tagging</span><span class="cta-arrow" aria-hidden="true">→</span></button>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
   <!-- ── Topic labels + leader lines (over the canvas) ───────── -->
   <svg id="leaders" aria-hidden="true"></svg>

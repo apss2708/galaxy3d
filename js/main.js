@@ -56,7 +56,19 @@ const els = {
   aiStatus: $('ai-status'),
   btnMenu: $('btn-menu'),
   moreMenu: $('more-menu'),
+  btnActivity: $('btn-activity'),
+  activityBadge: $('activity-badge'),
+  settingsModal: $('settings-modal'),
+  paletteSelect: $('palette-select'),
+  settingsPalette: $('settings-palette'),
+  settingsMotion: $('settings-motion'),
+  cta: $('cta'),
+  ctaLabel: $('cta-label'),
+  toast: $('toast'),
 };
+
+const storeGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+const storeSet = (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } };
 
 let data = { topics: [], memories: [], live: false, api: '' };
 let selectedPoint = null;
@@ -72,6 +84,7 @@ async function init() {
   const demo = new URLSearchParams(location.search).has('demo');
   data = await loadData(demo ? '' : profile.api);
   applyData();
+  applyShareState();
   els.legendSource.textContent = data.live ? 'live · second-brain' : 'demo data';
   setStatus(data.live ? 'SECOND-BRAIN LINKED' : 'NO AI RUNNING NOW');
   els.legendSource.title = data.live
@@ -116,6 +129,8 @@ function renderLegend() {
     els.legendList.appendChild(li);
   }
   updateTableReading();
+  updateReviewBadge();
+  updateCta();
 }
 
 function renderAddTopics() {
@@ -678,7 +693,7 @@ addEventListener('keydown', (e) => {
     e.preventDefault();
     els.palette.hidden ? openPalette() : closePalette();
   } else if (e.key === 'Escape') {
-    closePalette(); closeAdd(); openPanel(null); els.answer.hidden = true;
+    closePalette(); closeAdd(); closeSettings(); openPanel(null); els.answer.hidden = true;
     els.talkPanel.hidden = true;
     cloud.setHotIds(null); els.talkClearLight.hidden = true;
   } else if (e.key === '/' && !typing) {
@@ -925,8 +940,9 @@ function maybeDrawMinimap() {
 function formBoundsForContext() {
   const W = innerWidth, H = innerHeight;
   return {
-    x0: W > 860 ? Math.min(216 / W, 0.4) : 0.06,
-    x1: W > 860 ? Math.max(0.45, (W - 376) / W) : 0.94,
+    // left gutter leaves room for row captions beside the sidebar
+    x0: W > 860 ? Math.min(304 / W, 0.42) : 0.24,
+    x1: W > 860 ? Math.max(0.45, (W - 424) / W) : 0.94,
     y0: 0.13,
     y1: Math.max(0.62, 1 - 185 / H),
   };
@@ -1067,9 +1083,8 @@ function updateFormLabels() {
   for (let i = items.length; i < host.children.length; i++) host.children[i].style.display = 'none';
 }
 
-const paletteSelect = $('palette-select');
-if (paletteSelect) {
-  paletteSelect.addEventListener('change', () => cloud.setPalette(paletteSelect.value));
+if (els.paletteSelect) {
+  els.paletteSelect.addEventListener('change', () => setPalette(els.paletteSelect.value));
 }
 
 /* ── talk-to-it pane ────────────────────────────────────────── */
@@ -1550,6 +1565,168 @@ addEventListener('drop', (e) => {
   document.body.classList.remove('dragging-files');
   if (e.dataTransfer?.files?.length) handleImportedFiles(e.dataTransfer.files);
 });
+
+/* ── chrome: themes, settings, share, CTA, toast ────────────── */
+const THEMES = {
+  noir: { rgb: [0, 0, 0], meta: '#000000' },
+  graphite: { rgb: [10, 11, 13], meta: '#0a0b0d' },
+  umber: { rgb: [12, 9, 7], meta: '#0c0907' },
+};
+
+function applyTheme(name, persist = true) {
+  if (!THEMES[name]) name = 'noir';
+  document.body.dataset.theme = name;
+  cloud.setTheme(THEMES[name].rgb);
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content', THEMES[name].meta);
+  document.querySelectorAll('#theme-grid [data-theme]').forEach((b) => {
+    const on = b.dataset.theme === name;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+  if (persist) storeSet('nebula_theme', name);
+}
+
+function setPalette(name) {
+  if (!['rainbow', 'mono', 'ocean', 'lava'].includes(name)) return;
+  cloud.setPalette(name);
+  if (els.paletteSelect) els.paletteSelect.value = name;
+  if (els.settingsPalette) els.settingsPalette.value = name;
+}
+
+function setMotion(on, persist = true) {
+  cloud.setMotion(on);
+  if (els.settingsMotion) els.settingsMotion.checked = on;
+  if (persist) storeSet('nebula_motion', on ? '1' : '0');
+}
+
+function openSettings() {
+  els.settingsPalette.value = cloud.palette;
+  els.settingsMotion.checked = !cloud.instant;
+  els.settingsModal.hidden = false;
+}
+function closeSettings() { els.settingsModal.hidden = true; }
+
+/* shareable view state: palette, folder, period, form */
+function viewLink() {
+  const q = new URLSearchParams();
+  if (new URLSearchParams(location.search).has('demo')) q.set('demo', '1');
+  if (cloud.palette && cloud.palette !== 'rainbow') q.set('palette', cloud.palette);
+  if (cloud.topicFilter) q.set('topic', cloud.topicFilter);
+  if (!isFullPeriod()) {
+    q.set('from', period.min.toFixed(4));
+    q.set('to', period.max.toFixed(4));
+  }
+  if (cloud.viewMode === 'form') q.set('form', cloud.modeTo);
+  const u = new URL(location.href);
+  u.search = q.toString();
+  u.hash = '';
+  return u.toString();
+}
+
+function applyShareState() {
+  const q = new URLSearchParams(location.search);
+  const pal = q.get('palette');
+  if (pal) setPalette(pal);
+  const topic = q.get('topic');
+  if (topic && data.topics.some((t) => t.id === topic)) {
+    cloud.setTopicFilter(topic);
+    activeSpaceId = null;
+    renderLegend();
+    renderSpaces();
+  }
+  const from = parseFloat(q.get('from') || '');
+  const to = parseFloat(q.get('to') || '');
+  if (Number.isFinite(from) && Number.isFinite(to) && !(from <= 0.001 && to >= 0.999)) {
+    applyPeriod(Math.max(0, Math.min(1, from)), Math.max(0, Math.min(1, to)));
+  }
+  const form = q.get('form');
+  if (form && FORM_MODES.includes(form)) {
+    openContext('tables');
+    cloud.setForm(form);
+    buildTableBuilder();
+  }
+}
+
+let toastTimer = null;
+function toast(text, ms = 2400) {
+  els.toast.textContent = text;
+  els.toast.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { els.toast.hidden = true; }, ms);
+}
+
+async function copyText(text) {
+  try {
+    if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(text); return true; }
+  } catch { /* fall through to execCommand */ }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return ok;
+  } catch { return false; }
+}
+
+async function shareView() {
+  const link = viewLink();
+  try { history.replaceState(null, '', link); } catch { /* file:// */ }
+  const copied = await copyText(link);
+  toast(copied ? 'Link to this view copied' : 'Link is in the address bar — copy it there');
+}
+
+function reviewCount() {
+  return data.memories.filter((m) => !m.tags.length || m.topicId === '__none__').length;
+}
+
+function updateReviewBadge() {
+  const n = reviewCount();
+  els.activityBadge.hidden = !n;
+  els.btnActivity.title = n ? `Review queue · ${n} untagged` : 'Review queue';
+  els.btnActivity.setAttribute('aria-label', els.btnActivity.title);
+}
+
+function updateCta() {
+  const n = reviewCount();
+  if (n) {
+    els.cta.dataset.action = 'review';
+    els.ctaLabel.textContent = `Begin tagging · ${n}`;
+  } else {
+    els.cta.dataset.action = 'talk';
+    els.ctaLabel.textContent = 'Talk to your AI';
+  }
+  els.cta.hidden = false;
+}
+
+els.btnActivity.addEventListener('click', () => openContext('review'));
+$('btn-share').addEventListener('click', shareView);
+$('more-share').addEventListener('click', () => { els.moreMenu.hidden = true; shareView(); });
+$('btn-settings').addEventListener('click', openSettings);
+$('more-settings').addEventListener('click', () => { els.moreMenu.hidden = true; openSettings(); });
+$('settings-close').addEventListener('click', closeSettings);
+els.settingsModal.addEventListener('click', (e) => { if (e.target === els.settingsModal) closeSettings(); });
+document.querySelectorAll('#theme-grid [data-theme]').forEach((b) => {
+  b.addEventListener('click', () => applyTheme(b.dataset.theme));
+});
+els.settingsPalette.addEventListener('change', () => setPalette(els.settingsPalette.value));
+els.settingsMotion.addEventListener('change', () => setMotion(els.settingsMotion.checked));
+els.cta.addEventListener('click', () => {
+  if (els.cta.dataset.action === 'review') openContext('review');
+  else openTalk();
+});
+
+/* restore saved chrome + motion (fall back to OS reduced-motion) */
+applyTheme(storeGet('nebula_theme') || 'noir', false);
+{
+  const savedMotion = storeGet('nebula_motion');
+  setMotion(savedMotion === null ? !profile.instant : savedMotion === '1', false);
+}
 
 /* ── resize ─────────────────────────────────────────────────── */
 let resizeTimer = null;

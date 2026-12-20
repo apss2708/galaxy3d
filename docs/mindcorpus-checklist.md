@@ -16,11 +16,17 @@ second-brain/galaxy3d · **[~]** partial · **[new]** to build. Effort S/M/L/XL.
       MONTHS ledger (82,345 total; expandable per-year counts 2013→),
       time scrubber with Play/Paused state, AI status line
       ("NO AI RUNNING NOW" and running states).
-- [ ] **[new · S]** Top-right icon buttons on canvas (alerts/share/settings).
+- [x] **[have · S]** Top-right icon buttons on canvas (alerts/share/settings).
+      DONE: bell opens the Review queue with an untagged-count badge, share
+      copies a view link (palette/folder/period/form encoded as URL params),
+      settings opens the theme/palette/motion modal; hidden ≤860px where
+      Share/Settings live in the More menu instead.
 - [ ] **[~ · M]** Context column: second panel with per-view controls
       (mindsight/table settings) that slides in per view.
-- [ ] **[new · S]** Contextual primary CTA bottom-right of canvas
-      ("Begin tagging") that changes per state.
+- [x] **[have · S]** Contextual primary CTA bottom-right of canvas
+      ("Begin tagging") that changes per state. DONE: "Talk to your AI →"
+      when the inbox is clean, "Begin tagging · N" when N untagged entries
+      wait; opens Talk or Review and hides while any side panel is open.
 
 ## B. Mindsight — the spine figure (signature view, frame 1 of your reel)
 - [x] **[have · XL]** Spine geometry: point-cloud brain/head at top, spinal
@@ -42,7 +48,9 @@ second-brain/galaxy3d · **[~]** partial · **[new]** to build. Effort S/M/L/XL.
       DONE in C (Play button replays 0→full over 6s; ambient time =
       spine-growth order, entries by real date).
 - [~ · M]** Colour-by-group with neighbour-distinct palette mapping.
-      (Done via topic hues; named palettes still pending under D.)
+      DONE: `assignTopicHues` (data.js) picks each topic's hue greedily from
+      `config.topicHues` so groups adjacent in the layout grid differ by
+      ≥90° hue (demo data min 132°); named palettes repaint on top.
 
 ## C. Time system
 - [x] **[have · M]** Global period state (scrubber position + ledger
@@ -64,16 +72,23 @@ second-brain/galaxy3d · **[~]** partial · **[new]** to build. Effort S/M/L/XL.
       at 60fps — DONE via raw WebGL points engine (`js/renderer.js`):
       45,008 points in one draw call, 57.9fps under SwiftShader software
       rendering; Canvas2D fallback retained.
-- [ ] **[new · L]** Dot-texture fills: bars/cells/areas made of thousands
-      of tiny points, density encodes value. (Grid form does this now;
-      cell-texture density everywhere else still pending.)
+- [x] **[have · L]** Dot-texture fills: bars/cells/areas made of thousands
+      of tiny points, density encodes value. DONE: the 45k ambient speck
+      field is re-dealt every layout to groups by record share^1.35
+      (`assignFormGroups` + `formDensityAlpha`), so grid cells, stream
+      bands, chord arcs, polar wedges, node circles and line lanes all
+      carry visibly denser fills for busier groups; chart geometry shares
+      follow real entry counts; fades back to uniform in Brain view.
 - [x] **[have · XL]** Morph engine: animated interpolation of every point
       between layouts/forms (easing + stagger) — DONE in the vertex shader
       (per-point staggered smoothstep); proven by Anatomy↔Clusters morph.
 - [x] **[have · M]** Palette system: named data palettes (Rainbow shown in
       reel, blue Mono, Lava, Ocean…) repainting all points/labels live;
       separate chrome themes. DONE (Rainbow/Mono/Ocean/Lava in legend
-      footer; chrome themes still pending).
+      + Settings, mirrored; three dark chrome themes Noir/Graphite/Umber
+      re-tint the stage, panels and hairlines via CSS vars and the WebGL
+      clear colour; star-field motion toggle; choices persist in
+      localStorage and round-trip through share links).
 - [x] **[have · M]** Dim/lit states: full-bright subset over near-black
       remainder — shader group-highlight (uHighlight/uDimAlpha).
 - [x] **[have · M]** Living star field: round glowing points (radial

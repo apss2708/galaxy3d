@@ -185,6 +185,9 @@ export class PointsRenderer {
     this.mouseX = -1e5;    // cursor, world px (off-screen = no glow)
     this.mouseY = -1e5;
     this.mouseR = 0;
+    this.clearR = 0;       // canvas clear colour (chrome theme)
+    this.clearG = 0;
+    this.clearB = 0;
     this.w = 0;
     this.h = 0;
     this.dpr = 1;
@@ -252,6 +255,11 @@ export class PointsRenderer {
   /** Cursor light: world-px position + radius (0 radius = glow off). */
   setMouse(x, y, r) {
     this.mouseX = x; this.mouseY = y; this.mouseR = r || 0;
+  }
+
+  /** Canvas clear colour (chrome theme: noir = black, paper = warm white). */
+  setClear(r, g, b) {
+    this.clearR = r / 255; this.clearG = g / 255; this.clearB = b / 255;
   }
 
   _pack(list, to) {
@@ -440,7 +448,7 @@ export class PointsRenderer {
     }
 
     gl.viewport(0, 0, Math.round(w * dpr), Math.round(h * dpr));
-    gl.clearColor(0, 0, 0, 1);
+    gl.clearColor(this.clearR, this.clearG, this.clearB, 1);
     gl.clear(gl.COLOR_BUFFER_BIT);
 
     // lines first (under points)
