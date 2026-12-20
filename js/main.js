@@ -43,6 +43,11 @@ const els = {
   talkInput: $('talk-input'),
   btnTalk: $('btn-talk'),
   talkClearLight: $('talk-clear-light'),
+  formLabels: $('form-labels'),
+  spacesList: $('spaces-list'),
+  spaceName: $('space-name'),
+  spaceSave: $('space-save'),
+  importInput: $('import-input'),
   sidebar: $('sidebar'),
   sideSearch: $('side-search'),
   contextPanel: $('context-panel'),
@@ -82,6 +87,7 @@ function applyData() {
   buildMonthsLedger();
   buildActivityBuckets();
   applyPeriod(0, 1);
+  renderSpaces();
   minimapBucket = -1;
   drawMinimap();
 }
@@ -102,11 +108,14 @@ function renderLegend() {
     btn.innerHTML = `<span class="dot" style="background:hsl(${t.hue} 88% 64%);color:hsl(${t.hue} 88% 64%)"></span><span>${escapeHtml(t.name)}</span><span class="count">${n}</span>`;
     btn.addEventListener('click', () => {
       cloud.setTopicFilter(cloud.topicFilter === t.id ? null : t.id);
+      activeSpaceId = null;
       renderLegend();
+      renderSpaces();
     });
     li.appendChild(btn);
     els.legendList.appendChild(li);
   }
+  updateTableReading();
 }
 
 function renderAddTopics() {
@@ -248,6 +257,7 @@ function applyPeriod(min, max, opts = {}) {
   if (!opts.keepScrub) els.timeScrub.value = Math.round(period.max * 1000);
   syncLedgerActive();
   drawActivity();
+  updateTableReading();
 }
 
 function toggleRange(n0, n1) {
@@ -569,7 +579,9 @@ function buildLabelEls() {
     div.innerHTML = `${escapeHtml(t.name)}<span class="tl-count">${n}</span>`;
     div.addEventListener('click', () => {
       cloud.setTopicFilter(cloud.topicFilter === t.id ? null : t.id);
+      activeSpaceId = null;
       renderLegend();
+      renderSpaces();
     });
     els.labels.appendChild(div);
     const line = document.createElementNS(SVGNS, 'line');
@@ -643,6 +655,8 @@ function updateLabels() {
 
 function labelLoop() {
   updateLabels();
+  updateFormLabels();
+  document.body.classList.toggle('form-active', cloud.viewMode === 'form');
   if (typeof maybeDrawMinimap === 'function') maybeDrawMinimap();
   if (!layoutSlider.dataset.dragging && document.activeElement !== layoutSlider) {
     const v = Math.round((cloud.layoutMix || 0) * 1000);
@@ -707,8 +721,20 @@ function openContext(view) {
       .filter((t) => byDate.some((m) => m.topicId === t.id))
       .map((t) => {
         const items = byDate.filter((m) => m.topicId === t.id);
-        return `<div class="ctx-head" style="color:hsl(${t.hue} 88% 75%)">${escapeHtml(t.name)} · living file</div>
-          <div class="ctx-list">${items.map(itemBtn).join('')}</div>`;
+        const generated = items.map((m) => `${fmtDate(m.created_at)} — ${m.content}`).join('\n');
+        let saved = null;
+        try { saved = localStorage.getItem('living_' + t.id); } catch { /* private mode */ }
+        return `<div class="ctx-head" style="color:hsl(${t.hue} 88% 75%)">${escapeHtml(t.name)} · living file${saved ? ' · edited' : ''}</div>
+          <div class="ctx-list">${items.map(itemBtn).join('')}</div>
+          <details class="living-edit">
+            <summary>Living file text</summary>
+            <textarea class="ctx-textarea" data-living="${t.id}" rows="6">${escapeHtml(saved || generated)}</textarea>
+            <p style="margin-top:8px">
+              <button class="btn small" data-living-save="${t.id}">Save living file</button>
+              <button class="btn small" data-living-reset="${t.id}">Reset to generated</button>
+              <span class="living-saved-msg" style="margin-left:8px;font-size:12px;color:var(--ink-faint)"></span>
+            </p>
+          </details>`;
       }).join('');
     html = `<h2 class="ctx-title">Living files</h2>
       <p class="ctx-sub">One self-updating page per area of your work — rebuilt from your record as it grows, every line traceable to its entry.</p>
@@ -734,7 +760,24 @@ function openContext(view) {
         <div class="ctx-item" style="cursor:default">
           ${itemBtn(m).replace('<button class="ctx-item"', '<button class="ctx-item" style="border:none;padding:0"')}
           <button class="btn small" data-autotag="${m.id}" style="margin-top:8px;align-self:flex-start">Auto-tag · #${escapeHtml(m.topic.name.toLowerCase().replace(/\s+/g, '-'))}</button>
-        </div>`).join('') || '<p class="ctx-sub">Inbox zero — everything is tagged and filed.</p>'}</div>`;
+        </div>`).join('') || '<p class="ctx-sub">Inbox zero — everything is tagged and filed.</p>'}</div>
+      <div class="ctx-head">Tagging run</div>
+      <p class="ctx-sub">Sample first, check the proposals, then apply. Accuracy is measured against your judgement; uncheck anything wrong.</p>
+      <label class="ctx-field">Sample
+        <select id="tag-sample"><option value="5">5 entries</option><option value="10">10 entries</option><option value="all">All untagged</option></select>
+      </label>
+      <p style="margin-top:12px">
+        <button class="btn small" id="tag-propose">Propose tags</button>
+        <button class="btn small" id="review-undo" ${mutations.length ? '' : 'hidden'}>Undo last change</button>
+      </p>
+      <div id="tag-proposals"></div>
+      <p id="tag-run-result" class="ctx-sub" style="margin-top:10px"></p>`;
+  } else if (view === 'write') {
+    html = `<h2 class="ctx-title">Write</h2>
+      <p class="ctx-sub">A note, in your words. Link with [[brackets]] — linked topics become tags. On save it's dated and sealed like every entry.</p>
+      <textarea id="write-text" class="ctx-textarea" rows="7" placeholder="Write… try linking [[Stud"></textarea>
+      <div id="write-suggest" class="write-suggest"></div>
+      <p style="margin-top:14px"><button class="btn solid" id="write-save">Save note</button></p>`;
   } else if (view === 'tables') {
     html = `<h2 class="ctx-title">Tables</h2>
       <p class="ctx-sub">The same record, six ways of seeing it. Pick a form — every point morphs into place.</p>
@@ -754,6 +797,30 @@ function openContext(view) {
 }
 
 els.contextBody.addEventListener('click', (e) => {
+  const lvSave = e.target.closest('[data-living-save]');
+  if (lvSave) {
+    const id = lvSave.dataset.livingSave;
+    const ta = document.querySelector(`textarea[data-living="${id}"]`);
+    try { localStorage.setItem('living_' + id, ta ? ta.value : ''); } catch { /* private mode */ }
+    const msg = lvSave.parentElement.querySelector('.living-saved-msg');
+    if (msg) msg.textContent = 'Saved ✓';
+    return;
+  }
+  const lvReset = e.target.closest('[data-living-reset]');
+  if (lvReset) {
+    try { localStorage.removeItem('living_' + lvReset.dataset.livingReset); } catch { /* ignore */ }
+    openContext('living');
+    return;
+  }
+  if (e.target.closest('#review-undo')) {
+    if (undoLastMutation()) openContext('review');
+    return;
+  }
+  if (e.target.closest('#tag-propose')) { runTagProposal(); return; }
+  if (e.target.closest('#tag-apply')) { applyTagProposals(); return; }
+  if (e.target.closest('#write-save')) { saveWriteNote(); return; }
+  const chip = e.target.closest('[data-write-chip]');
+  if (chip) { insertWriteLink(chip.dataset.writeChip); return; }
   const item = e.target.closest('[data-mem-id]');
   if (item) { openMemoryById(item.dataset.memId); cloud.focusMemory(item.dataset.memId); return; }
   const tagBtn = e.target.closest('[data-autotag]');
@@ -761,18 +828,15 @@ els.contextBody.addEventListener('click', (e) => {
     const m = data.memories.find((x) => x.id === tagBtn.dataset.autotag);
     if (m) {
       const tag = m.topic.name.toLowerCase().replace(/\s+/g, '-');
-      if (!m.tags.includes(tag)) m.tags.push(tag);
-      if (data.live && !String(m.id).startsWith('local-') && !String(m.id).startsWith('d')) {
-        fetch(`${data.api}/memories/${m.id}`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ tags: m.tags }),
-        }).catch(() => {});
-      }
+      if (!m.tags.includes(tag)) { pushTagMutation(m, tag); m.tags.push(tag); patchTags(m); }
       renderLegend();
       openContext('review');
     }
   }
+});
+
+els.contextBody.addEventListener('input', (e) => {
+  if (e.target.id === 'write-text') updateWriteSuggestions(e.target);
 });
 $('context-close').addEventListener('click', () => { closeContext(); setActiveNav('brain'); });
 
@@ -789,7 +853,9 @@ document.querySelectorAll('#side-nav [data-view]').forEach((btn) => {
       cloud.setForm('brain');
       cloud.resetView();
       setActiveNav('brain');
-    } else if (view === 'write' || view === 'add') {
+    } else if (view === 'write') {
+      openContext('write');
+    } else if (view === 'add') {
       openAdd();
     } else {
       openContext(view);
@@ -876,7 +942,10 @@ function buildTableBuilder() {
     <div class="ctx-head">Options</div>
     <label class="ctx-check"><input type="checkbox" id="opt-counts" ${cloud.countsMode ? 'checked' : ''}> Scale by count</label>
     <label class="ctx-check"><input type="checkbox" id="opt-links" ${cloud.showLinks ? 'checked' : ''}> Links</label>
-    <p class="ctx-sub" style="margin-top:18px">The same record, six ways of seeing it. Pick a form and every point morphs into place. Brain in the sidebar returns to mindsight.</p>`;
+    <p class="ctx-sub" style="margin-top:18px">The same record, six ways of seeing it. Pick a form and every point morphs into place. Brain in the sidebar returns to mindsight.</p>
+    <div class="ctx-head">Reading</div>
+    <p class="ctx-sub" id="tbl-reading-sub" style="margin-bottom:8px"></p>
+    <div class="ctx-list" id="tbl-reading"></div>`;
 
   const axX = $('ax-x'), axY = $('ax-y');
   axX.value = cloud.axes.x;
@@ -891,6 +960,105 @@ function buildTableBuilder() {
   axY.addEventListener('change', () => cloud.setAxes(axX.value, axY.value));
   $('opt-counts').addEventListener('change', (e) => cloud.setCountsMode(e.target.checked));
   $('opt-links').addEventListener('change', (e) => cloud.setLinks(e.target.checked));
+  updateTableReading();
+}
+
+/* reading column: entries currently in view (period × filter × lighting) */
+function updateTableReading() {
+  const host = $('tbl-reading');
+  if (!host) return;
+  const sub = $('tbl-reading-sub');
+  const hot = cloud.hotIds;
+  const items = data.memories
+    .filter((m) => {
+      const pt = cloud.points.find((p) => p.memory.id === m.id);
+      if (!pt || !cloud.isInPeriod(pt)) return false;
+      if (hot && !hot.has(m.id)) return false;
+      if (cloud.topicFilter && m.topicId !== cloud.topicFilter) return false;
+      return true;
+    })
+    .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+  if (sub) sub.textContent = `${items.length} ${items.length === 1 ? 'entry' : 'entries'} in view — click to open.`;
+  host.innerHTML = items.slice(0, 40).map((m) => `
+    <button class="ctx-item" data-mem-id="${m.id}">
+      <span class="ctx-item-topic" style="color:hsl(${m.topic.hue} 88% 72%)">${escapeHtml(m.topic.name)}</span>
+      <span class="ctx-item-text">${escapeHtml(truncate(m.content, 130))}</span>
+      <span class="ctx-item-meta">${fmtDate(m.created_at)} · ${escapeHtml(m.source)}</span>
+    </button>`).join('') || '<p class="ctx-sub">Nothing in this slice of time.</p>';
+}
+
+/* form axis labels (grid/stream/nodes/lines captions) */
+function updateFormLabels() {
+  const host = els.formLabels;
+  if (!host) return;
+  if (cloud.viewMode !== 'form') {
+    if (host.dataset.on) { host.innerHTML = ''; host.dataset.on = ''; }
+    return;
+  }
+  host.dataset.on = '1';
+  const fb = cloud.formBounds, W = innerWidth, H = innerHeight;
+  const x0 = fb.x0 * W, x1 = fb.x1 * W, y0 = fb.y0 * H, y1 = fb.y1 * H;
+  const mode = cloud.modeTo;
+  const meta = cloud._formMeta;
+  if (!meta) return;
+  const nameByGroup = {};
+  for (const [tid, idx] of cloud.groupByTopic) nameByGroup[idx] = data.topics.find((t) => t.id === tid)?.name || '';
+  const G = meta.groups.length;
+  const items = [];
+
+  if (mode === 'grid') {
+    if (cloud.axes.x === 'folder') {
+      meta.groups.forEach((g, i) => items.push({ text: nameByGroup[g.id] || '', x: x0 + (x1 - x0) * (i + 0.5) / Math.max(G, 1), y: y0 - 24, align: 'center' }));
+      items.push({ text: 'Time ↓', x: x0, y: y1 + 10, align: 'left', cls: 'axis-title' });
+    } else {
+      items.push({ text: fmtPeriodDate(cloud.span().min), x: x0, y: y1 + 10, align: 'left' });
+      items.push({ text: fmtPeriodDate(cloud.span().max), x: x1, y: y1 + 10, align: 'right' });
+      items.push({ text: 'Time →', x: (x0 + x1) / 2, y: y1 + 30, align: 'center', cls: 'axis-title' });
+    }
+  } else if (mode === 'stream') {
+    if (cloud.axes.y === 'folder') {
+      let y = y0;
+      meta.groups.forEach((g) => {
+        const bh = (y1 - y0) * (cloud.countsMode ? g.share : 1 / Math.max(G, 1));
+        items.push({ text: nameByGroup[g.id] || '', x: x0 - 10, y: y + bh / 2, align: 'right' });
+        y += bh;
+      });
+      items.push({ text: 'Time →', x: (x0 + x1) / 2, y: y1 + 12, align: 'center', cls: 'axis-title' });
+    } else {
+      let x = x0;
+      meta.groups.forEach((g) => {
+        const bw = (x1 - x0) * (cloud.countsMode ? g.share : 1 / Math.max(G, 1));
+        items.push({ text: nameByGroup[g.id] || '', x: x + bw / 2, y: y0 - 22, align: 'center' });
+        x += bw;
+      });
+    }
+  } else if (mode === 'nodes') {
+    meta.groups.forEach((g, i) => {
+      const cxN = G === 1 ? (fb.x0 + fb.x1) / 2 : (fb.x0 + 0.06) + (i / (G - 1)) * ((fb.x1 - 0.06) - (fb.x0 + 0.06));
+      items.push({ text: nameByGroup[g.id] || '', x: cxN * W, y: y1 + 12, align: 'center' });
+    });
+  } else if (mode === 'lines') {
+    meta.groups.forEach((g, i) => {
+      const laneY = y0 + (i + 0.5) * (y1 - y0) / Math.max(G, 1);
+      items.push({ text: nameByGroup[g.id] || '', x: x0 - 10, y: laneY, align: 'right' });
+    });
+    items.push({ text: 'Time →', x: (x0 + x1) / 2, y: y1 + 12, align: 'center', cls: 'axis-title' });
+  }
+
+  while (host.children.length < items.length) {
+    const d = document.createElement('div');
+    d.className = 'form-axis-label';
+    host.appendChild(d);
+  }
+  items.forEach((it, i) => {
+    const el = host.children[i];
+    el.className = 'form-axis-label' + (it.cls ? ' ' + it.cls : '');
+    if (el.textContent !== it.text) el.textContent = it.text;
+    const shift = it.align === 'center' ? ' translateX(-50%)' : it.align === 'right' ? ' translateX(-100%)' : '';
+    el.style.transform = `translate(${it.x.toFixed(1)}px, ${it.y.toFixed(1)}px)${shift}`;
+    el.style.display = '';
+  });
+  for (let i = items.length; i < host.children.length; i++) host.children[i].style.display = 'none';
 }
 
 const paletteSelect = $('palette-select');
@@ -1013,6 +1181,13 @@ async function sendTalk(raw) {
       openContext('review');
       els.talkPanel.hidden = false;
       talkAi('Here is your review queue — entries that are untagged or unfiled. Auto-tag adds folder-derived tags beside your words; nothing of yours is rewritten.', 'Review open');
+    } else if (/^(undo|never mind|oops)\b/.test(low)) {
+      if (undoLastMutation()) {
+        talkAi('Undone. The last agent change is reversed — your words were never touched.', null);
+        if (!els.contextPanel.hidden) openContext('review');
+      } else {
+        talkAi('Nothing to undo right now.', null);
+      }
     } else if (/^(reset|clear)\b/.test(low)) {
       cloud.setHotIds(null);
       els.talkClearLight.hidden = true;
@@ -1039,6 +1214,335 @@ $('talk-form').addEventListener('submit', (e) => {
   const v = els.talkInput.value;
   els.talkInput.value = '';
   sendTalk(v);
+});
+
+/* ── agent mutations + one-word undo ────────────────────────── */
+const mutations = [];
+const slugify = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+const isRealId = (id) => data.live && !String(id).startsWith('local-') && !/^d\d+$/.test(String(id));
+
+function patchTags(m) {
+  if (!isRealId(m.id)) return;
+  fetch(`${data.api}/memories/${m.id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ tags: m.tags }),
+  }).catch(() => {});
+}
+
+function pushTagMutation(m, tag) {
+  mutations.push({ type: 'tag', memId: m.id, tag });
+}
+
+function undoLastMutation() {
+  const mu = mutations.pop();
+  if (!mu) return false;
+  const m = data.memories.find((x) => x.id === mu.memId);
+  if (m && mu.type === 'tag') {
+    m.tags = m.tags.filter((t) => t !== mu.tag);
+    patchTags(m);
+    renderLegend();
+  }
+  return true;
+}
+
+/* ── tagging runs: sample, propose, approve, apply ──────────── */
+const TAG_STOP = new Set(['about', 'after', 'again', 'being', 'every', 'first', 'great', 'their', 'there', 'these', 'thing', 'think', 'those', 'under', 'very', 'what', 'when', 'which', 'while', 'would', 'yours', 'should', 'could']);
+let tagProposals = [];
+
+function proposeTags(m) {
+  const tags = [slugify(m.topic.name)];
+  const freq = new Map();
+  for (const w of (m.content.toLowerCase().match(/[a-z][a-z\-]{4,}/g) || [])) {
+    if (TAG_STOP.has(w)) continue;
+    freq.set(w, (freq.get(w) || 0) + 1);
+  }
+  const top = [...freq.entries()].sort((a, b) => b[1] - a[1]).slice(0, 2).map(([w]) => w);
+  for (const t of top) if (!tags.includes(t)) tags.push(t);
+  return tags.filter((t) => t && !m.tags.includes(t));
+}
+
+function runTagProposal() {
+  const sel = $('tag-sample');
+  const n = sel && sel.value === 'all' ? Infinity : parseInt(sel?.value || '5', 10);
+  const untagged = data.memories.filter((m) => !m.tags.length || m.topicId === '__none__');
+  const sample = untagged.slice(0, n === Infinity ? untagged.length : n);
+  tagProposals = sample.map((m) => ({ id: m.id, tags: proposeTags(m) }));
+
+  const host = $('tag-proposals');
+  const result = $('tag-run-result');
+  if (!host) return;
+  if (!sample.length) {
+    host.innerHTML = '';
+    if (result) result.textContent = 'Nothing untagged to propose for — inbox is clean.';
+    return;
+  }
+  host.innerHTML = tagProposals.map((p, i) => {
+    const m = data.memories.find((x) => x.id === p.id);
+    return `<label class="proposal-row">
+      <input type="checkbox" data-proposal="${i}" checked>
+      <span><span class="p-tags">${p.tags.map((t) => '#' + escapeHtml(t)).join(' ')}</span><br>${escapeHtml(truncate(m.content, 110))}</span>
+    </label>`;
+  }).join('') + '<p style="margin-top:12px"><button class="btn solid" id="tag-apply">Apply approved tags</button></p>';
+  if (result) result.textContent = `${sample.length} sampled · ${tagProposals.reduce((a, p) => a + p.tags.length, 0)} proposed tags. Uncheck anything wrong — your corrections set the accuracy.`;
+}
+
+function applyTagProposals() {
+  const boxes = document.querySelectorAll('#tag-proposals input[data-proposal]');
+  let appliedTags = 0;
+  let touched = 0;
+  boxes.forEach((box) => {
+    if (!box.checked) return;
+    const p = tagProposals[parseInt(box.dataset.proposal, 10)];
+    const m = p && data.memories.find((x) => x.id === p.id);
+    if (!m) return;
+    let changed = false;
+    for (const t of p.tags) {
+      if (!m.tags.includes(t)) { pushTagMutation(m, t); m.tags.push(t); appliedTags++; changed = true; }
+    }
+    if (changed) { touched++; patchTags(m); }
+  });
+  const proposed = tagProposals.reduce((a, p) => a + p.tags.length, 0);
+  const host = $('tag-proposals');
+  const result = $('tag-run-result');
+  if (host) host.innerHTML = '';
+  if (result) {
+    const acc = proposed ? Math.round((appliedTags / proposed) * 100) : 100;
+    result.textContent = `Applied ${appliedTags} tags to ${touched} entries · accuracy ${acc}% against your judgement · coverage now ${data.memories.filter((m) => m.tags.length).length}/${data.memories.length}. Undo is one word away.`;
+  }
+  tagProposals = [];
+  renderLegend();
+  const undoBtn = $('review-undo');
+  if (undoBtn) undoBtn.hidden = false;
+}
+
+/* ── spaces: named views (topic set + period), localStorage ─── */
+let spaces = [];
+try { spaces = JSON.parse(localStorage.getItem('sb_spaces') || '[]'); } catch { spaces = []; }
+let activeSpaceId = null;
+
+function saveSpaces() {
+  try { localStorage.setItem('sb_spaces', JSON.stringify(spaces)); } catch { /* private mode */ }
+}
+
+function renderSpaces() {
+  const list = els.spacesList;
+  if (!list) return;
+  list.innerHTML = '';
+  if (!spaces.length) {
+    list.innerHTML = '<p class="ctx-sub" style="margin:0">None yet — frame a view, name it, save it.</p>';
+    return;
+  }
+  for (const s of spaces) {
+    const row = document.createElement('div');
+    row.className = 'space-item';
+    const b = document.createElement('button');
+    b.className = 'space-name' + (activeSpaceId === s.id ? ' active' : '');
+    b.textContent = s.name;
+    b.addEventListener('click', () => applySpace(s));
+    const del = document.createElement('button');
+    del.className = 'space-del';
+    del.textContent = '✕';
+    del.title = 'Delete space';
+    del.addEventListener('click', () => {
+      spaces = spaces.filter((x) => x.id !== s.id);
+      if (activeSpaceId === s.id) activeSpaceId = null;
+      saveSpaces();
+      renderSpaces();
+    });
+    row.appendChild(b);
+    row.appendChild(del);
+    list.appendChild(row);
+  }
+}
+
+function applySpace(s) {
+  activeSpaceId = s.id;
+  applyPeriod(s.period.min, s.period.max);
+  if (s.topicIds.length === 1) {
+    cloud.setTopicFilter(s.topicIds[0]);
+    cloud.setHotIds(null);
+  } else {
+    cloud.setTopicFilter(null);
+    cloud.setHotIds(new Set(data.memories.filter((m) => s.topicIds.includes(m.topicId)).map((m) => m.id)));
+  }
+  renderLegend();
+  renderSpaces();
+}
+
+els.spaceSave.addEventListener('click', () => {
+  const name = els.spaceName.value.trim();
+  if (!name) { els.spaceName.focus(); return; }
+  const topicIds = cloud.topicFilter
+    ? [cloud.topicFilter]
+    : [...new Set(data.memories.map((m) => m.topicId).filter((t) => t !== '__none__'))];
+  const s = { id: 'sp' + Date.now().toString(36), name, topicIds, period: { ...period } };
+  spaces.push(s);
+  activeSpaceId = s.id;
+  saveSpaces();
+  els.spaceName.value = '';
+  renderSpaces();
+});
+
+/* ── write view: [[link]] suggestions + save ────────────────── */
+function updateWriteSuggestions(ta) {
+  const host = $('write-suggest');
+  if (!host) return;
+  const upto = ta.value.slice(0, ta.selectionStart);
+  const dbl = upto.lastIndexOf('[[');
+  const open = dbl >= 0 ? dbl : upto.lastIndexOf('[');
+  const frag = open >= 0 ? upto.slice(open).replace(/^\[+/, '').toLowerCase() : null;
+  if (frag === null || upto.slice(open).includes(']]')) { host.innerHTML = ''; return; }
+  const pool = [
+    ...data.topics.filter((t) => t.id !== '__none__').map((t) => t.name),
+    ...data.memories.slice(0, 30).map((m) => m.content.split(/\s+/).slice(0, 3).join(' ')),
+  ];
+  const seen = new Set();
+  const hits = pool.filter((n) => n && !seen.has(n) && seen.add(n) && n.toLowerCase().includes(frag)).slice(0, 6);
+  host.innerHTML = hits.map((n) => `<button type="button" data-write-chip="${escapeHtml(n)}">[[${escapeHtml(n)}]]</button>`).join('');
+}
+
+function insertWriteLink(name) {
+  const ta = $('write-text');
+  if (!ta) return;
+  const upto = ta.value.slice(0, ta.selectionStart);
+  const dbl = upto.lastIndexOf('[[');
+  const open = dbl >= 0 ? dbl : upto.lastIndexOf('[');
+  const insert = `[[${name}]] `;
+  if (open >= 0 && !upto.slice(open).includes(']]')) {
+    ta.value = upto.slice(0, open) + insert + ta.value.slice(ta.selectionStart);
+    ta.selectionStart = ta.selectionEnd = open + insert.length;
+  } else {
+    ta.value += insert;
+    ta.selectionStart = ta.selectionEnd = ta.value.length;
+  }
+  ta.focus();
+  updateWriteSuggestions(ta);
+}
+
+function saveWriteNote() {
+  const ta = $('write-text');
+  const text = ta?.value.trim();
+  if (!text) { ta?.focus(); return; }
+  const tags = [...new Set([...text.matchAll(/\[\[([^\]]+)\]\]/g)].map((m) => slugify(m[1])).filter(Boolean))];
+  const topic = autoTopic(text);
+  const memory = {
+    id: 'local-' + Date.now().toString(36),
+    content: text,
+    topic,
+    topicId: topic.id,
+    source: 'nebulaatlas-write',
+    tags,
+    created_at: new Date().toISOString(),
+    seal: null,
+    versions: null,
+  };
+  data.memories.push(memory);
+  applyData();
+  if (data.live) saveLive(data.api, memory);
+  const point = cloud.points.find((p) => p.memory.id === memory.id);
+  if (point) { openPanel(point); cloud.focusMemory(memory.id); }
+}
+
+/* ── import: drag-drop files + More menu ────────────────────── */
+function parseImportFile(name, text) {
+  const lower = name.toLowerCase();
+  if (lower.endsWith('.json')) {
+    let data;
+    try { data = JSON.parse(text); } catch { return []; }
+    const arr = Array.isArray(data) ? data : (data.conversations || data.chats || []);
+    const out = [];
+    for (const c of arr.slice(0, 200)) {
+      let content = '', date = null, title = '';
+      if (c.mapping) {
+        const turns = [];
+        for (const node of Object.values(c.mapping)) {
+          const msg = node && node.message;
+          if (!msg || !msg.content) continue;
+          const txt = (msg.content.parts || []).filter((p) => typeof p === 'string').join('\n');
+          if (!txt.trim()) continue;
+          turns.push(`${msg.author?.role || 'user'}: ${txt}`);
+        }
+        content = turns.join('\n\n');
+        title = c.title || '';
+        date = c.create_time ? new Date(c.create_time * 1000).toISOString() : null;
+      } else if (Array.isArray(c.chat_messages)) {
+        content = c.chat_messages.map((m) => `${m.sender || 'user'}: ${m.text || ''}`).join('\n\n');
+        title = c.name || c.title || '';
+        date = c.created_at || null;
+      } else {
+        content = c.content || c.text || c.message || '';
+        title = c.title || '';
+        date = c.created_at || c.date || null;
+      }
+      content = String(content).trim();
+      if (!content) continue;
+      out.push({ content: content.slice(0, 20000), created_at: date, tags: title ? [slugify(title)] : [] });
+    }
+    if (out.length) return out;
+    if (data && typeof data === 'object' && (data.content || data.text)) {
+      return [{ content: String(data.content || data.text).slice(0, 20000), created_at: data.created_at || null, tags: [] }];
+    }
+    return [];
+  }
+  const t = text.trim();
+  if (!t) return [];
+  return [{ content: t.slice(0, 20000), created_at: null, tags: [slugify(name.replace(/\.[^.]+$/, ''))] }];
+}
+
+async function handleImportedFiles(fileList) {
+  const files = [...fileList];
+  if (!files.length) return 0;
+  let added = 0;
+  for (const f of files) {
+    try {
+      const text = await f.text();
+      const items = parseImportFile(f.name, text);
+      for (const it of items) {
+        const topic = autoTopic(it.content);
+        const memory = {
+          id: 'local-' + Date.now().toString(36) + '-' + added,
+          content: it.content,
+          topic,
+          topicId: topic.id,
+          source: 'import:' + f.name,
+          tags: it.tags || [],
+          created_at: it.created_at || new Date().toISOString(),
+          seal: null,
+          versions: null,
+        };
+        data.memories.push(memory);
+        added++;
+        if (data.live) saveLive(data.api, memory);
+      }
+    } catch (err) {
+      console.warn('import failed', f.name, err);
+    }
+  }
+  if (added) {
+    applyData();
+    setStatus(`IMPORTED ${added} ${added === 1 ? 'ENTRY' : 'ENTRIES'}`);
+    setTimeout(() => setStatus(data.live ? 'SECOND-BRAIN LINKED' : 'NO AI RUNNING NOW'), 4000);
+    openContext('notes');
+  }
+  return added;
+}
+
+$('more-import').addEventListener('click', () => { els.moreMenu.hidden = true; els.importInput.click(); });
+els.importInput.addEventListener('change', () => {
+  handleImportedFiles(els.importInput.files);
+  els.importInput.value = '';
+});
+
+let dragDepth = 0;
+addEventListener('dragenter', (e) => { e.preventDefault(); dragDepth++; document.body.classList.add('dragging-files'); });
+addEventListener('dragleave', () => { dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) document.body.classList.remove('dragging-files'); });
+addEventListener('dragover', (e) => e.preventDefault());
+addEventListener('drop', (e) => {
+  e.preventDefault();
+  dragDepth = 0;
+  document.body.classList.remove('dragging-files');
+  if (e.dataTransfer?.files?.length) handleImportedFiles(e.dataTransfer.files);
 });
 
 /* ── resize ─────────────────────────────────────────────────── */
@@ -1079,6 +1583,8 @@ window.brainApp = {
     period: () => ({ ...period }),
     span: () => cloud.span(),
   }),
+  importFiles: (files) => handleImportedFiles(files),
+  mutations: () => mutations.length,
 };
 console.info(
   '%c NEBULA ATLAS %c your brain is live — tune js/config.js, ⌘K to search ',

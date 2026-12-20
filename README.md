@@ -40,6 +40,16 @@ pan, scroll to zoom, hover for a preview, click to open the entry.
   morphs into place; Axes (Folder/Time), Scale-by-count, and Links
   toggles reshape it. Brain in the sidebar returns to mindsight. The
   legend footer switches data palettes (Rainbow/Mono/Ocean/Lava).
+- **Review + tagging runs** — untagged/unfiled entries wait in Review.
+  Auto-tag from folder, or run a tagging pass: sample → proposals →
+  check what's wrong → apply, with coverage and accuracy reported.
+  Every agent change is undoable (button in Review, or say "undo" to Talk).
+- **Spaces** — frame any view (folder filter + period), name it in the
+  legend footer, and re-apply it later with one click.
+- **Write + import** — Write view captures notes with `[[link]]`
+  suggestions (links become tags); drag files onto the page (or More →
+  Import) to bring in ChatGPT/Claude JSON exports and .md/.txt notes —
+  auto-filed by topic, saved to your backend when live.
 - **Open any entry** — hover for a preview tooltip, click for the full
   panel: folder, date, source, tags, and its sha256 seal when present.
 - **Ask in plain words** — bottom bar answers from your record with

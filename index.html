@@ -39,6 +39,7 @@
         <div id="more-menu" class="more-menu" hidden role="menu">
           <button id="more-reset" role="menuitem">Reset view</button>
           <button id="more-export" role="menuitem">Export brain (JSON)</button>
+          <button id="more-import" role="menuitem">Import files…</button>
           <button id="more-demo" role="menuitem">Demo data</button>
           <button id="more-live" role="menuitem">Live data</button>
           <a href="https://github.com/apss2708/galaxy3d" target="_blank" rel="noopener" role="menuitem">GitHub</a>
@@ -90,6 +91,12 @@
         <option value="lava">Lava</option>
       </select>
     </label>
+    <div class="ctx-head" style="margin-top:16px">Spaces</div>
+    <div id="spaces-list"></div>
+    <div class="space-add">
+      <input id="space-name" type="text" placeholder="Name this view…" aria-label="Space name" />
+      <button id="space-save" class="btn small">Save view</button>
+    </div>
   </aside>
 
   <!-- ── Memory panel ────────────────────────────────────────── -->
@@ -180,6 +187,7 @@
   <!-- ── Topic labels + leader lines (over the canvas) ───────── -->
   <svg id="leaders" aria-hidden="true"></svg>
   <div id="labels" aria-label="Folder labels"></div>
+  <div id="form-labels" aria-hidden="true"></div>
 
   <!-- ── Hover tooltip + hint ────────────────────────────────── -->
   <div id="tooltip" hidden></div>
@@ -210,5 +218,6 @@
   </div>
 
   <script type="module" src="js/main.js"></script>
+  <input type="file" id="import-input" multiple accept=".json,.md,.markdown,.txt,.csv" hidden />
 </body>
 </html>

@@ -1060,7 +1060,7 @@ export class BrainCloud {
     const c = this.canvas;
 
     c.addEventListener('pointerdown', (e) => {
-      c.setPointerCapture(e.pointerId);
+      try { c.setPointerCapture(e.pointerId); } catch { /* synthetic/no active pointer */ }
       this._pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       this._dragMoved = 0;
       this._lastPinch = 0;
