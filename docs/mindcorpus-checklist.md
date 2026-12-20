@@ -198,7 +198,6 @@ second-brain/galaxy3d · **[~]** partial · **[new]** to build. Effort S/M/L/XL.
       80k not yet measured.
 - [x] Interaction pass: scrubber, form morphs, hover/click, ask lighting,
       undo, import, spaces — automated headless checks each round.
-      undo — automated headless checks like previous rounds.
 
 ## Suggested build order
 D (renderer+morph) → B (spine figure) → C (time) → A (shell) → F (entry) →
