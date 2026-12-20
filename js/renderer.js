@@ -30,6 +30,9 @@ const VERT = `
   uniform float uPointScale; // dpr * cam.scale
   uniform float uTime;
   uniform float uTwinkle;
+  uniform float uDrift;     // world-px star wander (0 = still)
+  uniform vec2  uMouse;     // cursor position, world px
+  uniform float uMouseR;    // cursor glow radius, world px (0 = off)
 
   varying vec3  vColor;
   varying float vAlpha;
@@ -41,12 +44,29 @@ const VERT = `
     vec2 pos = mix(aPos, aPosTo, e);
     float alpha = mix(aAlpha, aAlphaTo, e);
 
+    // star drift: every point wanders on its own slow orbit.
+    // uTime is wrapped to [0,100) by the CPU and frequencies are integer
+    // multiples of 2pi/100, so the loop is seamless and mediump-precision
+    // stays accurate for arbitrarily long sessions.
+    if (uDrift > 0.0) {
+      float ph1 = aBirth * 25.1327 + aDelay * 20.0;
+      float ph2 = aBirth * 43.9823 + aDelay * 31.0;
+      pos += uDrift * vec2(sin(uTime * 0.50265 + ph1), cos(uTime * 0.37699 + ph2));
+    }
+
+    // cursor light: nearby stars swell and brighten
+    float mg = 0.0;
+    if (uMouseR > 0.0) {
+      mg = 1.0 - smoothstep(0.0, uMouseR, distance(pos, uMouse));
+    }
+
     // world (css px) -> screen (css px) -> clip
     vec2 p = (pos - uCanvas * 0.5) * uCam.z + uCanvas * 0.5 + uCam.xy;
     gl_Position = vec4(p / uCanvas * 2.0 - 1.0, 0.0, 1.0);
     gl_Position.y = -gl_Position.y;
 
-    gl_PointSize = max(aSize * uPointScale, 1.0);
+    // 1.5x sprite room for the glow halo; cursor swells it further
+    gl_PointSize = max(aSize * uPointScale * (1.5 + mg * 0.9), 2.0);
 
     // growth reveal: points appear in birth order
     float rev = smoothstep(aBirth, aBirth + 0.05, uReveal);
@@ -61,11 +81,15 @@ const VERT = `
     // talk-to-it lighting: non-matching points recede
     float hotF = (uHotDim > 0.5 && aHot < 0.5) ? 0.07 : 1.0;
 
-    // whisper-quiet twinkle (the reference is nearly static)
-    float tw = 1.0 - uTwinkle * 0.5 + uTwinkle * 0.5 * sin(uTime * 1.4 + aDelay * 90.0);
+    // star shimmer: each point pulses on its own beat. Frequency is a
+    // quantised harmonic of 2pi/100 (matching the wrapped uTime) so the
+    // twinkle loops seamlessly and stays precise on mediump GPUs.
+    float ph = aBirth * 6.2831 + aDelay * 37.0;
+    float w = 18.0 + floor(fract(aBirth * 7.3) * 23.0);
+    float tw = max(0.0, 1.0 + uTwinkle * 0.55 * sin(uTime * w * 0.0628319 + ph));
 
     vColor = aColor;
-    vAlpha = alpha * rev * lit * tw * timeMul * hotF;
+    vAlpha = alpha * rev * lit * tw * timeMul * hotF * (1.0 + mg * 0.8);
   }
 `;
 
@@ -75,12 +99,18 @@ const FRAG = `
   varying float vAlpha;
 
   void main() {
+    // round star: bright core + soft halo (sprite is 1.5x the nominal size)
     vec2 pc = gl_PointCoord - 0.5;
-    float d = max(abs(pc.x), abs(pc.y));
-    float edge = smoothstep(0.5, 0.40, d);
-    float a = vAlpha * edge;
-    if (a < 0.003) discard;
-    gl_FragColor = vec4(vColor, a);
+    float d = length(pc) * 2.0;           // 0 at centre, 1 at sprite edge
+    if (d > 1.0) discard;
+    float core = smoothstep(0.8, 0.0, d);
+    float halo = pow(max(0.0, 1.0 - d), 1.6);
+    // weights keep total emitted light >= the old square profile
+    float a = vAlpha * (core * 1.2 + halo * 0.7);
+    if (a < 0.004) discard;
+    // only the very centre whitens — hue stays vivid everywhere else
+    vec3 col = mix(vColor, vec3(1.0), smoothstep(0.30, 0.0, d) * 0.45);
+    gl_FragColor = vec4(col, min(a, 1.0));
   }
 `;
 
@@ -151,6 +181,10 @@ export class PointsRenderer {
     this.hotDim = 0;
     this.dimAlpha = 0.1;
     this.twinkle = 0.1;
+    this.drift = 0;        // world-px star wander (set by brain each frame)
+    this.mouseX = -1e5;    // cursor, world px (off-screen = no glow)
+    this.mouseY = -1e5;
+    this.mouseR = 0;
     this.w = 0;
     this.h = 0;
     this.dpr = 1;
@@ -175,7 +209,7 @@ export class PointsRenderer {
     this.prog = prog;
     this.lineProg = lineProg;
     this.u = {};
-    for (const n of ['uCanvas', 'uCam', 'uMorph', 'uReveal', 'uHighlight', 'uDimAlpha', 'uWinMin', 'uWinMax', 'uHotDim', 'uPointScale', 'uTime', 'uTwinkle']) {
+    for (const n of ['uCanvas', 'uCam', 'uMorph', 'uReveal', 'uHighlight', 'uDimAlpha', 'uWinMin', 'uWinMax', 'uHotDim', 'uPointScale', 'uTime', 'uTwinkle', 'uDrift', 'uMouse', 'uMouseR']) {
       this.u[n] = gl.getUniformLocation(prog, n);
     }
     this.lu = {
@@ -214,6 +248,11 @@ export class PointsRenderer {
   }
 
   setHotDim(on) { this.hotDim = on ? 1 : 0; }
+
+  /** Cursor light: world-px position + radius (0 radius = glow off). */
+  setMouse(x, y, r) {
+    this.mouseX = x; this.mouseY = y; this.mouseR = r || 0;
+  }
 
   _pack(list, to) {
     // list items: {x,y,hue,sat,lig,size,alpha(group alpha),birth,delay,group}
@@ -434,8 +473,13 @@ export class PointsRenderer {
     gl.uniform1f(this.u.uWinMax, this.winMax);
     gl.uniform1f(this.u.uHotDim, this.hotDim);
     gl.uniform1f(this.u.uPointScale, dpr * view.s);
-    gl.uniform1f(this.u.uTime, now * 0.001);
+    // uTime wrapped to [0,100): keeps mediump sin() precise forever and
+    // (with harmonic frequencies in the shader) loops seamlessly
+    gl.uniform1f(this.u.uTime, (now * 0.001) % 100);
     gl.uniform1f(this.u.uTwinkle, this.twinkle);
+    gl.uniform1f(this.u.uDrift, this.drift);
+    gl.uniform2f(this.u.uMouse, this.mouseX, this.mouseY);
+    gl.uniform1f(this.u.uMouseR, this.mouseR);
 
     const bind = (name, itemSize) => {
       gl.bindBuffer(gl.ARRAY_BUFFER, this.bufs[name]);

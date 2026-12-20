@@ -119,6 +119,7 @@ export class BrainCloud {
 
     this.hovered = null;
     this.selected = null;
+    this.mouseWorld = null;  // cursor light position (world px) | null
     this.hotIds = null; // Set<memoryId> | null (talk-pane lighting, step G)
     this.progress = instant ? 1 : 0;
     this.growthT0 = null;
@@ -209,6 +210,16 @@ export class BrainCloud {
   pointWorld(p) {
     const d = this.dispPos(p, true);
     return { x: d.x * this.w, y: d.y * this.h };
+  }
+
+  /** Same drift the vertex shader applies to a star (world px). */
+  starDrift(p, now) {
+    if (this.instant || this.viewMode === 'form' || !this.renderer?.drift) return { dx: 0, dy: 0 };
+    const t = (now * 0.001) % 100;
+    const ph1 = p.growth * 25.1327 + p.delay * 20;
+    const ph2 = p.growth * 43.9823 + p.delay * 31;
+    const a = this.renderer.drift;
+    return { dx: a * Math.sin(t * 0.50265 + ph1), dy: a * Math.cos(t * 0.37699 + ph2) };
   }
 
   snapshotAll() {
@@ -902,7 +913,13 @@ export class BrainCloud {
     const r = this.renderer;
     r.setView(this.cam.x, this.cam.y, this.cam.s);
     r.setReveal(this.progress);
-    r.twinkle = CONFIG.twinkle;
+    // star motion: off for reduced-motion/quality=instant, and off in
+    // table forms where grid alignment and readability must stay crisp
+    const still = this.instant || this.viewMode === 'form';
+    r.twinkle = still ? 0 : CONFIG.twinkle;
+    r.drift = still ? 0 : CONFIG.drift;
+    if (this.mouseWorld) r.setMouse(this.mouseWorld.x, this.mouseWorld.y, CONFIG.mouseGlowR);
+    else r.setMouse(0, 0, 0);
     r.lineAlpha = (this.viewMode === 'morph' && !this._transition) ? 1 : 0;
 
     const coords = [];
@@ -920,6 +937,10 @@ export class BrainCloud {
     const hot = this.hovered || this.selected;
     if (hot) {
       const c = this.pointWorld(hot);
+      // follow the same GPU drift so the ring stays centred on the star
+      const dr = this.starDrift(hot, now);
+      c.x += dr.dx;
+      c.y += dr.dy;
       const rad = (11 + Math.sin(now * 0.006) * 2.2) / Math.max(this.cam.s, 0.001);
       const seg = 20;
       for (let i = 0; i < seg; i++) {
@@ -962,7 +983,10 @@ export class BrainCloud {
       const inWin = p.growth >= this.periodNorm.min - 0.02 && p.growth <= this.periodNorm.max + 0.02;
       ctx.globalAlpha = p.alpha * (inWin ? 1 : 0.28);
       ctx.fillStyle = `hsl(${p.hue.toFixed(0)} ${p.sat.toFixed(0)}% ${p.lig.toFixed(0)}%)`;
-      ctx.fillRect(d.x * w - p.size / 2, d.y * h - p.size / 2, p.size, p.size);
+      const x = d.x * w, y = d.y * h, r = p.size / 2;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, 6.2832);
+      ctx.fill();
     }
 
     if (this.showLinks) {
@@ -987,9 +1011,13 @@ export class BrainCloud {
       if (this.hotIds && !this.hotIds.has(p.memory.id)) ga *= 0.07;
       ctx.globalAlpha = ga;
       ctx.fillStyle = `hsl(${hue} ${CONFIG.memorySat}% ${CONFIG.memoryLig}%)`;
-      ctx.fillRect(wp.x - CONFIG.memorySize / 2, wp.y - CONFIG.memorySize / 2, CONFIG.memorySize, CONFIG.memorySize);
+      ctx.beginPath();
+      ctx.arc(wp.x, wp.y, CONFIG.memorySize / 2, 0, 6.2832);
+      ctx.fill();
       ctx.fillStyle = '#fff';
-      ctx.fillRect(wp.x - CONFIG.memoryCoreSize / 2, wp.y - CONFIG.memoryCoreSize / 2, CONFIG.memoryCoreSize, CONFIG.memoryCoreSize);
+      ctx.beginPath();
+      ctx.arc(wp.x, wp.y, CONFIG.memoryCoreSize / 2, 0, 6.2832);
+      ctx.fill();
       if (this.hovered === p || this.selected === p) {
         ctx.globalAlpha = 0.85;
         ctx.strokeStyle = '#fff';
@@ -1008,13 +1036,15 @@ export class BrainCloud {
     const rect = this.canvas.getBoundingClientRect();
     const sx = clientX - rect.left;
     const sy = clientY - rect.top;
+    const now = performance.now();
     let best = null;
     let bestD = Infinity;
     for (const p of this.points) {
       if (p.growth > this.progress) continue;
       if (!this.isInPeriod(p)) continue;
       const wp = this.pointWorld(p);
-      const sp = this.worldToScreen(wp.x, wp.y);
+      const dr = this.starDrift(p, now);
+      const sp = this.worldToScreen(wp.x + dr.dx, wp.y + dr.dy);
       const d = Math.hypot(sp.x - sx, sp.y - sy);
       if (d < bestD) { bestD = d; best = p; }
     }
@@ -1071,6 +1101,7 @@ export class BrainCloud {
       const rect = c.getBoundingClientRect();
       const sx = e.clientX - rect.left;
       const sy = e.clientY - rect.top;
+      this.mouseWorld = this.screenToWorld(sx, sy);
 
       if (this._pointers.has(e.pointerId)) {
         const prev = this._pointers.get(e.pointerId);
@@ -1110,6 +1141,7 @@ export class BrainCloud {
       const wasDragging = this._pointers.has(e.pointerId);
       this._pointers.delete(e.pointerId);
       if (this._pointers.size === 0) c.classList.remove('dragging');
+      if (e.pointerType && e.pointerType !== 'mouse') this.mouseWorld = null; // no hover on touch
       if (wasDragging && this._pointers.size === 0 && this._dragMoved < 6) {
         const hit = this.pickAt(e.clientX, e.clientY);
         if (hit) this.selected = hit;
@@ -1119,6 +1151,7 @@ export class BrainCloud {
     };
     c.addEventListener('pointerup', endPointer);
     c.addEventListener('pointercancel', endPointer);
+    c.addEventListener('pointerleave', () => { this.mouseWorld = null; });
 
     c.addEventListener('wheel', (e) => {
       e.preventDefault();

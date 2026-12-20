@@ -9,10 +9,14 @@ pan, scroll to zoom, hover for a preview, click to open the entry.
 
 ## ✨ What you can do
 
-- **Explore the brain** — ~15k ambient rainbow specks form the silhouette;
-  your entries sit in it as larger topic-coloured squares with white cores,
-  clustered by folder and faintly linked. The cloud grows outward from a
-  spine point on load, then holds still.
+- **Explore the brain** — ~45,000 ambient rainbow specks form the
+  silhouette as round glowing stars; your entries sit in it as larger
+  topic-coloured points with white cores, clustered by folder and faintly
+  linked. The cloud grows outward from a spine point on load. Every star
+  drifts on its own slow orbit and twinkles on its own beat; moving the
+  cursor over the cloud lights a soft glow that swells the nearby stars.
+  Motion is disabled for reduced-motion users and inside table forms
+  where grid alignment must stay crisp.
 - **Layout morph** — the *Anatomy ↔ Clusters* slider in the bottom-right
   bar (or press `M`) tweens all ~45,000 points between the anatomical
   spread and tight per-folder clusters, entirely on the GPU (WebGL point
@@ -116,7 +120,8 @@ galaxy3d/
 | Growth | `spine`, `growthDurationMs` |
 | Ambient colour field | `hueStops`, `hueJitter`, `outlierChance`, `ambientSat/Lig/Alpha` |
 | Memory points | `memorySize`, `memoryCoreSize`, `topicHues`, `clusterSpread` |
-| Morph + dimming | `morphDurationMs`, `dimAlpha`, `twinkle`, `clusterRing`, `ambientClusterPull` |
+| Morph + dimming | `morphDurationMs`, `dimAlpha`, `clusterRing`, `ambientClusterPull` |
+| Star motion | `twinkle`, `drift`, `mouseGlowR` |
 | Camera | `scaleMin/Max`, `damping` |
 
 `prefers-reduced-motion` renders the finished cloud instantly;

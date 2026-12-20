@@ -76,6 +76,11 @@ second-brain/galaxy3d · **[~]** partial · **[new]** to build. Effort S/M/L/XL.
       footer; chrome themes still pending).
 - [x] **[have · M]** Dim/lit states: full-bright subset over near-black
       remainder — shader group-highlight (uHighlight/uDimAlpha).
+- [x] **[have · M]** Living star field: round glowing points (radial
+      core+halo fragment profile, hot white centre) that drift on per-point
+      GPU orbits and twinkle on per-point beats; cursor light swells and
+      brightens nearby stars; gated off for reduced-motion and inside
+      table forms (grid must stay crisp). DONE (`js/renderer.js` VERT/FRAG).
 
 ## E. Table builder — six forms, morphing (the reels' main event)
 - [x] **[have · L]** Builder controls: form picker; X/Y axis property

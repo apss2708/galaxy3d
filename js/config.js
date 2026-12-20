@@ -14,7 +14,9 @@ export const CONFIG = {
   /* GPU layout morph (anatomy <-> clusters) */
   morphDurationMs: 1500,
   dimAlpha: 0.10,          // non-highlighted groups when a folder is isolated
-  twinkle: 0.10,           // near-static, like the reference
+  twinkle: 0.35,           // star shimmer: each point pulses on its own beat
+  drift: 2.6,              // world-px wander of every star (0 = still)
+  mouseGlowR: 150,         // world-px radius of the cursor light
   clusterRing: { cx: 0.585, cy: 0.50, radius: 0.27 },
   clusterBallSpread: 0.045,
   ambientClusterPull: 0.55,
@@ -52,10 +54,10 @@ export const CONFIG = {
   hueJitter: 48,
   outlierChance: 0.14,
   ambientSat: [65, 100],
-  ambientLig: [42, 63],
-  ambientAlpha: [0.22, 0.75],
+  ambientLig: [45, 66],
+  ambientAlpha: [0.30, 0.85],
 
-  /* ambient point size in CSS px (squares) */
+  /* ambient point size in CSS px (rendered as round stars) */
   sizeMin: 1.4,
   sizeMax: 2.9,
 
