@@ -419,7 +419,13 @@ async function askRecord(query) {
     const citationMemories = liveCites
       .map((c) => {
         const id = typeof c === 'string' ? c : c.memory_id || c.id;
-        return data.memories.find((m) => m.id === id) || (c && c.content ? { ...c, topic: data.topics.find((t) => t.id === c.topic_id) || data.topics[0], topicId: c.topic_id } : null);
+        // Entries added this session carry a local temp id, so a live
+        // citation (backend uuid) misses by id — match by content too.
+        return (
+          data.memories.find((m) => m.id === id) ||
+          (c && c.content ? data.memories.find((m) => m.content === c.content) : null) ||
+          (c && c.content ? { ...c, topic: data.topics.find((t) => t.id === c.topic_id) || data.topics[0], topicId: c.topic_id } : null)
+        );
       })
       .filter(Boolean);
     return { text: result.answer || '', citations: citationMemories };
