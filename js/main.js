@@ -922,7 +922,7 @@ function formBoundsForContext() {
     x0: W > 860 ? Math.min(216 / W, 0.4) : 0.06,
     x1: W > 860 ? Math.max(0.45, (W - 376) / W) : 0.94,
     y0: 0.13,
-    y1: Math.max(0.62, 1 - 124 / H),
+    y1: Math.max(0.62, 1 - 185 / H),
   };
 }
 function buildTableBuilder() {

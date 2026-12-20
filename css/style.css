@@ -430,12 +430,20 @@ kbd {
   .subtitle { display: none; }
   .title-block { top: 80px; max-width: 280px; }
   .title-block h1 { font-size: clamp(23px, 6vw, 30px); }
+  .topnav { padding: 14px 12px; gap: 10px; }
+  .logo { font-size: 18px; flex-shrink: 0; }
+  .topnav-actions { gap: 6px; flex-shrink: 0; }
+  .topnav-actions .btn { padding: 8px 10px; font-size: 12.5px; white-space: nowrap; }
+  #btn-search .search-text { display: none; }
+  #btn-search { padding: 8px 11px; }
   .legend {
     top: auto;
-    bottom: 108px;
+    bottom: 152px;
     right: 12px;
     width: auto;
     max-width: 46vw;
+    max-height: calc(100vh - 300px);
+    overflow-y: auto;
     padding: 10px 12px 8px;
   }
   .legend-hint { display: none; }
@@ -868,8 +876,16 @@ kbd {
 .proposal-row .p-tags { color: #fff; font-weight: 600; }
 body.dragging-files #brain { outline: 2px dashed #666; outline-offset: -16px; }
 
-body.form-active .title-block { opacity: 0.16; }
+body.form-active .title-block { opacity: 0; }
+body.form-active .layout-ctl { display: none; }
 .title-block { transition: opacity 0.4s ease; }
+.hint { transition: right 0.35s cubic-bezier(0.22, 1, 0.36, 1); }
+@media (min-width: 861px) {
+  /* keep canvas controls clear of an open right-hand panel */
+  body:has(#panel:not([hidden])) .hint,
+  body:has(#context-panel:not([hidden])) .hint,
+  body:has(#talk-panel:not([hidden])) .hint { right: 424px; }
+}
 
 /* form axis labels + living editor */
 #form-labels {
