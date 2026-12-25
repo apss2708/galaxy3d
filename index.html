@@ -49,7 +49,7 @@
       </div>
     </nav>
     <canvas id="minimap" width="336" height="200" aria-hidden="true"></canvas>
-    <details id="months-ledger" class="months-ledger" open>
+    <details id="months-ledger" class="months-ledger">
       <summary>Months <span id="months-total" class="tl-count"></span></summary>
       <div id="months-list" class="months-list"></div>
     </details>
@@ -84,7 +84,7 @@
   <div class="title-block">
     <p class="overline">Your record, growing itself</p>
     <h1>Your second brain,<br />building itself.</h1>
-    <p class="subtitle">Every glowing point is an entry from your own record. Drag to explore — click a bright point to open it.</p>
+    <p class="subtitle">Drag to explore · click a bright point.</p>
   </div>
 
   <!-- ── Folders legend ──────────────────────────────────────── -->
@@ -94,21 +94,24 @@
       <span id="legend-source" class="source-badge" title="Where the points come from">…</span>
     </div>
     <ul id="legend-list"></ul>
-    <p class="legend-hint">Click a folder to isolate it. Click again to clear.</p>
-    <label class="palette-label">Palette
-      <select id="palette-select" aria-label="Data palette">
-        <option value="rainbow">Rainbow</option>
-        <option value="mono">Mono</option>
-        <option value="ocean">Ocean</option>
-        <option value="lava">Lava</option>
-      </select>
-    </label>
-    <div class="ctx-head" style="margin-top:16px">Spaces</div>
-    <div id="spaces-list"></div>
-    <div class="space-add">
-      <input id="space-name" type="text" placeholder="Name this view…" aria-label="Space name" />
-      <button id="space-save" class="btn small">Save view</button>
-    </div>
+    <p class="legend-hint">Click a folder to isolate it.</p>
+    <details class="legend-more">
+      <summary>Palette &amp; Spaces</summary>
+      <label class="palette-label">Palette
+        <select id="palette-select" aria-label="Data palette">
+          <option value="rainbow">Rainbow</option>
+          <option value="mono">Mono</option>
+          <option value="ocean">Ocean</option>
+          <option value="lava">Lava</option>
+        </select>
+      </label>
+      <div class="ctx-head" style="margin-top:16px">Spaces</div>
+      <div id="spaces-list"></div>
+      <div class="space-add">
+        <input id="space-name" type="text" placeholder="Name this view…" aria-label="Space name" />
+        <button id="space-save" class="btn small">Save view</button>
+      </div>
+    </details>
   </aside>
 
   <!-- ── Memory panel ────────────────────────────────────────── -->

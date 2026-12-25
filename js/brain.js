@@ -565,7 +565,12 @@ export class BrainCloud {
   buildPoints(mode, posFn) {
     const { w, h } = this;
     const list = [];
-    const pos = (p, isMem) => (posFn ? posFn(p, isMem) : this.posForAny(p, mode, isMem));
+    const pos = (p, isMem) => {
+      // snapshots can be missing for points re-sampled by a mid-morph resize;
+      // fall back to the live position instead of throwing
+      const snapped = posFn ? posFn(p, isMem) : null;
+      return snapped ?? this.posForAny(p, mode, isMem);
+    };
 
     const inForm = FORM_MODES.includes(mode);
     for (const p of this.ambient) {

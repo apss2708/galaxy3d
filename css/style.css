@@ -122,9 +122,9 @@ kbd {
 .btn.icon {
   width: 36px; height: 36px; padding: 0;
   justify-content: center;
-  border-color: #3a3a3a;
+  border-color: transparent;
   color: var(--ink-dim);
-  background: var(--glass);
+  background: transparent;
   position: relative;
 }
 .btn.icon:hover { background: #fff; color: #000; border-color: #fff; }
@@ -151,7 +151,7 @@ kbd {
   left: var(--pad);
   top: 92px;
   z-index: 5;
-  max-width: 400px;
+  max-width: 340px;
   pointer-events: none;
 }
 .overline {
@@ -160,18 +160,18 @@ kbd {
   letter-spacing: 0.24em;
   text-transform: uppercase;
   color: var(--ink-faint);
-  margin-bottom: 14px;
+  margin-bottom: 10px;
 }
 .title-block h1 {
-  font-size: clamp(27px, 3vw, 40px);
+  font-size: clamp(23px, 2.4vw, 33px);
   font-weight: 800;
   line-height: 1.08;
   letter-spacing: -0.03em;
   text-shadow: 0 2px 24px rgba(0,0,0,0.9);
 }
 .subtitle {
-  margin-top: 12px;
-  font-size: 14px;
+  margin-top: 8px;
+  font-size: 12.5px;
   line-height: 1.55;
   color: var(--ink-dim);
   text-shadow: 0 1px 14px rgba(0,0,0,0.95);
@@ -233,6 +233,17 @@ kbd {
 }
 .legend .count { margin-left: auto; color: var(--ink-faint); font-size: 12px; }
 .legend-hint { margin-top: 10px; font-size: 11px; line-height: 1.45; color: var(--ink-faint); }
+/* Palette + Spaces live one click deep so the legend stays a slim folder list */
+.legend-more { margin-top: 12px; border-top: 1px solid var(--panel-border); padding-top: 10px; }
+.legend-more summary {
+  cursor: pointer; list-style: none;
+  display: flex; justify-content: space-between; align-items: baseline;
+  font-size: 10.5px; font-weight: 600; letter-spacing: 0.22em;
+  text-transform: uppercase; color: var(--ink-faint);
+}
+.legend-more summary::-webkit-details-marker { display: none; }
+.legend-more summary::after { content: "▸"; letter-spacing: 0; }
+.legend-more[open] summary::after { content: "▾"; }
 
 /* ── Memory panel ────────────────────────────────────────────── */
 .panel {
@@ -492,8 +503,10 @@ body:has(#talk-panel:not([hidden])) .cta { display: none; }
   color: var(--ink-faint);
   background: var(--glass);
   border: 1px solid #222;
-  padding: 8px 8px 8px 16px;
+  padding: 8px;
 }
+/* the drag/zoom guidance lives in the subtitle now — keep this bar to its controls */
+.hint > span { display: none; }
 
 /* ── Responsive ──────────────────────────────────────────────── */
 @media (max-width: 860px) {
@@ -787,6 +800,10 @@ body:has(#talk-panel:not([hidden])) .cta { display: none; }
   border: 1px solid var(--panel-border);
   background: var(--bg);
 }
+/* the minimap duplicates the canvas — drop it when vertical room is tight */
+@media (max-height: 780px) {
+  #minimap { display: none; }
+}
 
 #sidebar .months-ledger {
   position: static;
@@ -1070,6 +1087,4 @@ body.form-active #leaders { display: none; }
   #sidebar .months-ledger { display: block; }
 }
 
-@media (max-width: 1500px) {
-  .hint > span { display: none; }
-}
+
